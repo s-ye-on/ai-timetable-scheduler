@@ -39,7 +39,7 @@ class ProductionConfigurationTest {
 					.isEqualTo("https://campusplanner.duckdns.org/api/calendar/oauth/callback");
 				assertThat(env.getProperty("google.calendar.scope"))
 					.isEqualTo("https://www.googleapis.com/auth/calendar");
-				assertThat(env.getProperty("openai.model")).isEqualTo("gpt-4o-mini");
+				assertThat(env.getProperty("openai.model")).isEqualTo("gpt-6-luna");
 			});
 	}
 }

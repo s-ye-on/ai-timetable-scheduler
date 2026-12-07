@@ -39,19 +39,19 @@ class OpenAiIntentPromptTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         OpenAiClient client = new OpenAiClient(
-            new OpenAiProperties("test-only-key", "gpt-4o-mini", "https://openai.test/v1"), mapper, builder);
+            new OpenAiProperties("test-only-key", "gpt-6-luna", "https://openai.test/v1"), mapper, builder);
         service = new LlmParsingService(client, CLOCK);
     }
 
     @ParameterizedTest
     @MethodSource("대조_예시")
-    void 안정_프롬프트는_43건_통과_실측_당시의_전송_내용과_일치한다(Fixture fixture) throws Exception {
+    void 안정_프롬프트에_제목_지침만_추가한_실험본과_전송_내용이_일치한다(Fixture fixture) throws Exception {
         server.expect(requestTo("https://openai.test/v1/responses"))
             .andExpect(request -> {
                 JsonNode body = mapper.readTree(((MockClientHttpRequest) request).getBodyAsString());
-                // 2026-10-25 01:02 Golden v3 실측, 기준일 2026-10-19의 promptSha256.
+                // main-prompt-ablation-2026-12-06의 title 구성, 기준일 2026-10-19의 promptSha256.
                 assertThat(프롬프트_해시(body.path("instructions").asString()))
-                    .isEqualTo("187e6cc23370c02a4ba731ce80c73231aea0d14618770fb252b4903dad46b843");
+                    .isEqualTo("babb143baec44a0a6196673e688fa0b752bcad1db15860cfe187f05f9f366ad0");
             })
             .andRespond(withSuccess(응답_감싸기(mapper.writeValueAsString(fixture.response())), MediaType.APPLICATION_JSON));
         처리_검증(fixture);
@@ -64,7 +64,7 @@ class OpenAiIntentPromptTest {
         server.expect(requestTo("https://openai.test/v1/responses"))
             .andExpect(request -> {
                 JsonNode body = mapper.readTree(((MockClientHttpRequest) request).getBodyAsString());
-                assertThat(body.path("model").asString()).isEqualTo("gpt-4o-mini");
+                assertThat(body.path("model").asString()).isEqualTo("gpt-6-luna");
                 assertThat(body.path("input").asString()).isEqualTo(fixture.input());
                 assertThat(body.at("/text/format/strict").asBoolean()).isTrue();
                 String instructions = body.path("instructions").asString();
