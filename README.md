@@ -6,6 +6,8 @@
 
 “목요일 저녁 여섯 시에 알고리즘 공부 두 시간 잡아줘.” Campus Planner는 이 문장에서 일정 조건을 추출하고, 수업과 기존 일정을 피해 배치할 수 있는 시간을 제안합니다. 사용자는 원래 요청에 맞는 시간과 대안을 비교하고, 고른 시간만 Google Calendar에 등록합니다.
 
+[로컬 설치·실행 및 사용 방법](#로컬-실행) · [테스트와 검증](#테스트와-검증) · [배포 안내](./docs/deployment-lightsail.md)
+
 <img src="./frontend/src/features/public-pages/assets/service-recommendations.png" width="780" alt="실제 추천 화면. 원조건 일치, 시간 변경, 날짜 변경 후보의 시간과 적합도, 추천 이유가 표시된다.">
 
 ## 해결하려는 문제
@@ -43,13 +45,13 @@ flowchart TD
 | External APIs | OpenAI Responses API와 Structured Outputs, Google Calendar API v3와 OAuth 2.0 |
 | Deployment | Docker Compose, Nginx, AWS Lightsail, HTTPS |
 
-버전 기준은 [Gradle 설정](./build.gradle)과 [프론트엔드 잠금 파일](./frontend/package-lock.json)입니다. OpenAI 기본 모델은 [운영 프로파일](./src/main/resources/application-prod.yaml)의 `gpt-4o-mini`입니다.
+버전 기준은 [Gradle 설정](./build.gradle)과 [프론트엔드 잠금 파일](./frontend/package-lock.json)입니다. OpenAI 기본 모델은 [운영 프로파일](./src/main/resources/application-prod.yaml)의 `gpt-6-luna`이며, `OPENAI_MODEL` 환경변수로 변경할 수 있습니다.
 
 ## 핵심 백엔드 구현
 
 ### 자연어 해석과 추천 계산을 분리
 
-`POST /tasks/natural-language`는 OpenAI Structured Outputs로 활동명, 날짜, 시작 시각, 소요 시간, 필수·선호 여부를 추출합니다. Java는 응답 형식과 조건을 검증하고, 요청을 받은 시점의 `Asia/Seoul` 기준으로 상대 날짜와 시각을 정규화합니다. 모순되거나 지원 범위를 벗어난 조건은 확인 또는 재입력을 요청합니다. 검증을 통과하면 조건과 입력 원문을 할 일에 저장하고, 추천은 별도 API에서 계산합니다. [OpenAI 클라이언트](./src/main/java/me/timetablescheduler/domain/llm/external/OpenAiClient.java) · [응답 검증](./src/main/java/me/timetablescheduler/domain/llm/service/LlmParsingService.java) · [시간 정규화](./src/main/java/me/timetablescheduler/domain/llm/service/LlmTemporalNormalizer.java)
+`POST /tasks/natural-language`는 OpenAI Structured Outputs로 활동명, 날짜, 시작 시각, 소요 시간, 필수·선호 여부를 추출합니다. Java는 응답 형식과 조건을 검증하고, 요청을 받은 시점의 `Asia/Seoul` 기준으로 상대 날짜와 시각을 정규화합니다. 모순되거나 지원 범위를 벗어난 조건은 확인 또는 재입력을 요청합니다. 검증을 통과하면 조건과 입력 원문을 할 일에 저장하고, 추천은 별도 API에서 계산합니다. 제목에는 과목명·작업 대상·약속 상대 등 사용자가 명시한 핵심 문맥을 보존하고, 원문에 없는 정보는 추가하지 않도록 프롬프트에 지시합니다. [OpenAI 클라이언트](./src/main/java/me/timetablescheduler/domain/llm/external/OpenAiClient.java) · [응답 검증](./src/main/java/me/timetablescheduler/domain/llm/service/LlmParsingService.java) · [시간 정규화](./src/main/java/me/timetablescheduler/domain/llm/service/LlmTemporalNormalizer.java)
 
 ### 필수 조건으로 거르고 선호 조건으로 순위를 계산
 
@@ -57,7 +59,7 @@ flowchart TD
 2. 지난 시각, 소요 시간, 필수 날짜·시각, 허용 기간, 마감을 검사합니다. 수업·확정 일정·연결된 Google Calendar의 점유 구간에 최소 여유 시간을 더해 충돌 후보를 제외합니다.
 3. 남은 후보를 점수화하고, 가능한 경우 원조건에 맞는 대표 후보와 시간이 겹치지 않는 대안을 최대 세 개 선정합니다. 최종 표시 순서는 원점수순입니다.
 
-원점수는 **기본 50 + 선호 시간대 최대 30 + 마감 성향 최대 20 + 중요도 최대 30 + 일정 밀도 최대 10**입니다. 선호 시간대에 전체 일정이 들어가고, 기준일 다음 날의 보통 중요도 할 일이며, 마감·밀도 가점이 없는 후보라면 `50 + 30 + 0 + 13 + 0 = 93점`입니다. 화면의 추천 적합도는 이 점수를 후보 간 비교를 위해 100점 척도로 환산한 값입니다. 이 예에서는 `93 ÷ 140 × 100 ≈ 66.4점`으로 표시합니다. [후보 생성·점수 계산](./src/main/java/me/timetablescheduler/domain/recommendation/policy/RecommendationPolicy.java) · [중요도 점수](./src/main/java/me/timetablescheduler/domain/task/type/TaskPriority.java) · [후보 선정](./src/main/java/me/timetablescheduler/domain/recommendation/service/RecommendationService.java) · [표시 점수 테스트](./frontend/src/features/tasks/api/task-planning.api.test.ts)
+원점수는 **기본 50 + 선호 시간대 최대 30 + 마감 성향 최대 20 + 중요도 최대 30 + 일정 밀도 최대 10**입니다. 선호 시간대에 전체 일정이 들어가고, 기준일 다음 날의 보통 중요도 할 일이며, 마감·밀도 가점이 없는 후보라면 `50 + 30 + 0 + 13 + 0 = 93점`입니다. 순위에는 Java 원점수를 사용하고, 화면의 추천 적합도만 원점수를 이론적 최대 140점으로 나눈 뒤 100을 곱해 표시합니다. 이 예에서는 `93 ÷ 140 × 100 ≈ 66.4점`입니다. 적합도는 일정 후보를 비교하는 점수이며, 일정 성공 확률과 AI 모델의 정확도는 별도의 지표입니다. [후보 생성·점수 계산](./src/main/java/me/timetablescheduler/domain/recommendation/policy/RecommendationPolicy.java) · [중요도 점수](./src/main/java/me/timetablescheduler/domain/task/type/TaskPriority.java) · [후보 선정](./src/main/java/me/timetablescheduler/domain/recommendation/service/RecommendationService.java) · [표시 점수 테스트](./frontend/src/features/tasks/api/task-planning.api.test.ts)
 
 ### 같은 사용자의 확정 요청을 직렬화
 
@@ -126,53 +128,100 @@ Spring Security는 보호 API에서 JWT를 검증합니다. 갱신할 때 refres
 
 ### 자연어 해석 평가
 
-Golden v1의 한국어 일정 요청 40문장을 고정 시각과 `gpt-4o-mini`로 프롬프트 수정 전후 각각 1회 평가했습니다. 원본 응답과 Java 정규화·검증 결과를 따로 채점했습니다.
+**2026-10-20의 프롬프트 개선 평가 기록**입니다. 고정된 기준 시각에서 당시 모델인 `gpt-4o-mini`로 Golden Dataset v1의 한국어 일정 요청 40문장을 프롬프트 개선 전후 각각 1회 평가했습니다. 원본 응답과 Java 정규화·검증 결과를 따로 채점했습니다. 현재 기본 모델인 `gpt-6-luna`의 평가 수치는 아닙니다.
 
 | 문장 단위 전체 일치 | 개선 전 | 개선 후 |
 | --- | ---: | ---: |
 | LLM 원본 | 1/40 (2.5%) | 20/40 (50.0%) |
 | Java 정규화·검증 후 | 9/40 (22.5%) | 33/40 (82.5%) |
 
-이 수치는 해당 40문장의 기대 결과 일치율입니다. Java 판정은 정규화된 값과 검증 결과, 할 일 객체 생성 가능 여부를 대상으로 합니다. 2차 집계는 당시 출력의 복원본이며 2차 문장별 결과와 manifest는 보관되지 않았습니다. 일반 테스트와 실제 API 평가는 별도 Gradle 태스크로 실행합니다. [측정 조건·원본 보관 범위](./docs/llm-evaluation/results/2026-10-20/README.md) · [평가 Runner](./docs/llm-evaluation-runner.md)
+평가 범위는 해당 40문장의 기대 결과 일치 여부로 한정됩니다. 실서비스 전반의 정확도와 추천 성공률은 별도의 지표입니다. 일반 테스트와 실제 API 평가는 별도 Gradle 태스크로 실행합니다. [측정 조건·원본 보관 범위](./docs/llm-evaluation/results/2026-10-20/README.md) · [평가 Runner](./docs/llm-evaluation-runner.md)
 
 ## 로컬 실행
 
-**요구 환경**은 Java 21과 Node.js 22.12 이상입니다. 백엔드는 저장소의 Gradle Wrapper를 사용합니다.
+아래 명령은 macOS·Linux·WSL의 Bash/Zsh 기준입니다. **JDK 21, Node.js 22.12 이상과 npm, Git**을 먼저 설치합니다. 아래 개발용 키 생성 예시에는 OpenSSL도 사용합니다. Gradle은 저장소의 Wrapper를 사용하므로 별도 설치하지 않아도 됩니다. 로컬 실행에는 Docker나 별도 DB 서버가 필요하지 않습니다.
 
-1. 새 체크아웃에서는 Git에서 제외하는 `src/main/resources/application.properties`를 아래 예시로 작성합니다. 기존 로컬 설정이 있으면 필요한 항목만 확인합니다. 이 설정은 환경변수 이름만 참조합니다.
+### 1. 저장소 받기 및 환경 확인
 
-   ```properties
-   spring.config.import=classpath:database.properties
-   app.jwt.secret=${APP_JWT_SECRET}
+```bash
+git clone https://github.com/s-ye-on/ai-timetable-scheduler.git timetable-scheduler
+cd timetable-scheduler
+java -version
+node --version
+npm --version
+```
 
-   openai.api-key=${OPENAI_API_KEY:}
-   openai.model=${OPENAI_MODEL:gpt-4o-mini}
+이후 명령은 모두 프로젝트 루트에서 실행합니다. `java -version`이 21인지 확인하고, 다른 버전이면 `JAVA_HOME`과 실행 경로를 JDK 21로 맞춥니다.
 
-   google.calendar.client-id=${GOOGLE_CALENDAR_CLIENT_ID:}
-   google.calendar.client-secret=${GOOGLE_CLIENT_SECRET:}
-   google.calendar.redirect-uri=${GOOGLE_CALENDAR_REDIRECT_URI:}
-   google.calendar.scope=https://www.googleapis.com/auth/calendar
-   google.calendar.application-name=Campus Planner
-   google.calendar.time-zone=Asia/Seoul
-   ```
+### 2. 로컬 설정 준비
 
-2. 백엔드 터미널에서 `APP_JWT_SECRET`을 설정합니다. 새 로컬 환경이라면 아래 명령으로 개발용 키를 생성할 수 있습니다. 프로젝트 루트에서 실행하면 공유 설정이 `data/timetable-scheduler.mv.db`에 신규 스키마를 준비하거나 기존 스키마를 검증합니다.
+새 체크아웃에서는 Git에서 제외하는 `src/main/resources/application.properties`를 아래 예시로 작성합니다. 기존 로컬 설정이 있으면 덮어쓰지 말고 필요한 항목만 확인합니다.
 
-   ```bash
-   export APP_JWT_SECRET="$(openssl rand -hex 32)"
-   ./gradlew bootRun
-   ```
+```properties
+spring.config.import=classpath:database.properties
+app.jwt.secret=${APP_JWT_SECRET}
 
-3. 다른 터미널에서 프론트엔드를 실행하고 브라우저에서 `http://127.0.0.1:5173`을 엽니다. Vite가 백엔드 `127.0.0.1:8080`으로 API를 전달합니다.
+openai.api-key=${OPENAI_API_KEY:}
+openai.model=${OPENAI_MODEL:gpt-6-luna}
 
-   ```bash
-   npm --prefix frontend ci
-   npm --prefix frontend run dev
-   ```
+google.calendar.client-id=${GOOGLE_CALENDAR_CLIENT_ID:}
+google.calendar.client-secret=${GOOGLE_CLIENT_SECRET:}
+google.calendar.redirect-uri=${GOOGLE_CALENDAR_REDIRECT_URI:}
+google.calendar.scope=https://www.googleapis.com/auth/calendar
+google.calendar.application-name=Campus Planner
+google.calendar.time-zone=Asia/Seoul
+```
 
-공개 페이지는 프론트엔드만으로 볼 수 있고, 회원가입·로그인·시간표·선호 설정은 외부 API 키 없이 로컬 백엔드에서 사용할 수 있습니다. 자연어 분석에는 `OPENAI_API_KEY`가 필요합니다. Google Calendar 연동에는 `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI`를 설정합니다. 로컬 OAuth 리디렉션 URI는 브라우저 주소에 맞춰 `http://127.0.0.1:5173/api/calendar/oauth/callback`을 사용하고 Google 설정에도 같은 URI를 등록합니다. [로컬 인증 설정](./docs/auth-security.md) · [공유 DB 설정](./src/main/resources/database.properties)
+| 환경변수 | 필요한 기능 및 설정 |
+| --- | --- |
+| `APP_JWT_SECRET` | 백엔드 실행에 필수. 무작위 개발용 키를 사용하며 최소 32바이트가 필요합니다. |
+| `OPENAI_API_KEY` | 자연어 분석에 필요. API 사용 권한과 과금 설정이 있는 키를 사용합니다. |
+| `OPENAI_MODEL` | 선택 사항. 생략하면 `gpt-6-luna`를 사용하며, 사용하는 API 계정에서 해당 모델에 접근할 수 있어야 합니다. |
+| `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Calendar 연결에 필요. 같은 OAuth 클라이언트의 ID와 Secret을 사용합니다. |
+| `GOOGLE_CALENDAR_REDIRECT_URI` | Google 연결 시 `http://127.0.0.1:5173/api/calendar/oauth/callback`으로 설정하고 Google Cloud의 승인된 리디렉션 URI에도 동일하게 등록합니다. |
 
-일반 회귀 테스트는 외부 API 자격 증명 없이 실행합니다.
+환경변수는 **백엔드를 실행하는 터미널 또는 IDE 실행 구성**에 넣습니다. 루트 `.env`에 작성하는 것만으로 `./gradlew bootRun`에 자동 전달되지는 않습니다. 실제 키는 Git이나 프론트엔드 `VITE_` 변수에 넣지 않습니다. [인증·OAuth 설정 안내](./docs/auth-security.md)
+
+### 3. 백엔드 실행
+
+새 로컬 환경에서는 다음 명령으로 개발용 JWT 키를 생성하고 실행할 수 있습니다. 이미 키를 설정했다면 생성 줄은 생략합니다. OpenAI·Google 환경변수도 사용할 기능에 맞게 같은 실행 환경에 설정합니다.
+
+```bash
+export APP_JWT_SECRET="$(openssl rand -hex 32)"
+./gradlew bootRun
+```
+
+백엔드는 기본 `8080` 포트에서 실행됩니다. 프로젝트 루트에서 시작하면 `data/timetable-scheduler.mv.db`에 신규 스키마를 준비하거나 기존 스키마를 검증합니다. 기존 DB 파일은 삭제하지 마세요. JWT 키를 새로 만들면 기존 로그인 토큰은 사용할 수 없으므로 다시 로그인해야 합니다. [공유 DB 설정](./src/main/resources/database.properties)
+
+### 4. 프론트엔드 실행 및 접속
+
+다른 터미널에서 같은 프로젝트 루트로 이동한 뒤 실행합니다.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+| 주소 | 역할 |
+| --- | --- |
+| `http://127.0.0.1:5173/` | React 서비스 화면. 비로그인 상태에서는 소개 페이지, 로그인 상태에서는 홈으로 진입합니다. |
+| `http://127.0.0.1:5173/about` | 로그인 없이 볼 수 있는 서비스 소개입니다. |
+| `http://127.0.0.1:5173/privacy` | 로그인 없이 볼 수 있는 개인정보처리방침입니다. |
+| `http://127.0.0.1:8080` | Spring Boot API 서버. React 화면은 5173에서 이용합니다. |
+
+Vite가 API 요청을 `127.0.0.1:8080`으로 전달합니다. OAuth 연결을 포함한 로컬 사용에서는 `localhost`와 `127.0.0.1`을 섞지 말고 위 주소로 통일합니다. 5173 포트가 사용 중이면 Vite가 종료되므로 기존 프로세스를 확인하세요. 두 서버는 각각 실행한 터미널에서 `Ctrl+C`로 종료합니다.
+
+### 5. 서비스 사용
+
+1. **회원가입·로그인:** 가입 후 자동 로그인되며 수업·선호·Calendar 온보딩은 건너뛸 수 있습니다.
+2. **수업·선호 설정:** 실제 수업 시간과 선호 시간대, 최소 여유 시간을 등록합니다.
+3. **할 일 분석·저장:** 일정 추천 화면에서 자연어를 입력하고 AI 분석을 실행합니다. 저장한 할 일은 나중에 다시 열 수 있습니다.
+4. **추천·비교:** 별도로 추천을 요청하고 최대 세 후보의 시간·적합도·이유를 비교합니다.
+5. **선택·등록:** 후보 선택만으로 등록되지 않습니다. Google Calendar를 연결하고 최종 등록 버튼을 눌러야 등록을 요청합니다.
+
+공개 페이지는 프론트엔드만으로 확인할 수 있습니다. 회원가입·로그인·시간표·선호 설정에는 로컬 백엔드가 필요하지만 외부 API 키는 필요하지 않습니다. 자연어 분석에는 OpenAI 키가 필요하며, Google Calendar를 연결하지 않아도 분석과 추천은 가능합니다. 연결된 Calendar의 조회가 실패한 경우에는 일정을 비어 있다고 간주하지 않고 오류를 안내합니다.
+
+일반 회귀 테스트는 외부 API 자격 증명 없이 실행합니다. 실제 OpenAI 평가 실행 방법은 별도의 [Evaluation Runner 문서](./docs/llm-evaluation-runner.md)를 참고하세요.
 
 ```bash
 ./gradlew test
