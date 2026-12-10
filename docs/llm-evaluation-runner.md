@@ -118,6 +118,34 @@ HTTP 오류 본문·Authorization·요청 헤더·환경변수 목록·예외 �
 
 ## 6. 검증과 실제 평가 전 확인
 
+### 독립 평가 세트
+
+[독립 평가 세트 v1](../src/test/resources/llm/holdout-dataset-v1.json)은 합성 문장 24개와 기대값을 담는다. 고정 시각은 2026년 12월 14일 오전 10시(서울)다. 정상 16개는 활동·기본 소요 시간, 날짜·시각, 마감·허용 기간, 제외 요일을 각 4개씩 검증한다. 차단 대상 8개는 활동 누락, 오전·오후 모호함, 필수 조건 충돌, 미지원 조건을 각 2개씩 검증한다. 정상 사례 중 9개에는 비교할 필수 필드를 지정했다. 기존 Golden, 서비스 프롬프트 예시, 저장소의 과거 실험 문장을 대조했다. H05–H06과 H07–H08은 날짜 또는 시간의 필수 여부만 달라지는 대조 사례다.
+
+| `summary.json`의 `holdout` 지표 | 1회 실행 시 분모와 판정 |
+|---|---|
+| `normalRejected` | 정상 16개 중 Java가 4xx로 차단한 시도 |
+| `blockedAccepted` | 차단 대상 8개 중 Java에서 Task 생성이 가능한 시도 |
+| `acceptedWithChangedRequiredConditions` | 필수 조건이 있는 정상 9개 중, Task 생성이 가능하면서 지정된 필수 필드가 달라진 시도 |
+| `rejectionCodeMismatch` | 차단 대상 중 4xx로 차단한 시도를 분모로 삼아 기대 오류 코드와 비교 |
+| `notEvaluated` | 전체 24개 중 Java의 생성·차단 결과를 확인할 수 없는 시도 |
+
+각 지표는 `count`, `denominator`, `notEvaluated`를 기록한다. 3회 실행의 분모는 시도 건수다. 전송·응답 파싱 실패 및 Java 내부 오류는 `notEvaluatedByCause`에서 확인한다. `cases.jsonl`, `cases.json`, `cases.csv`의 `holdout` 항목에서 허용·차단 결과와 변경된 필수 필드를 확인할 수 있다. 스키마 적합성, LLM 원본 의미, Java 전체 일치율은 기존 지표에서 확인하고, 서비스의 오차단과 조건 보존은 위 지표로 판단한다.
+
+확인 사유는 문장마다 필수·선택·불필요로 정했다. 선택 문구에서는 비어 있는 응답과 기준 문구를 자동 통과시킨다. 다른 문구는 `manual-review.csv`와 데이터셋의 `requiredConcepts`를 대조해 확인한다. 가령 H21은 토요일만 가능하다는 조건과 주말 제외가 충돌한다고 설명해야 한다. 다른 활동이나 소요 시간을 묻는 문구는 오답이다. 수동 판정 전에는 정답률에 포함하지 않는다.
+
+응답 대역으로 전체 세트와 점검용 오류 응답을 실행한다. H16은 책을 읽는 정상 요청이다. 최초 대역 검증에서는 Java가 인용한 제목 뒤의 ‘읽기에’를 인식하지 못해 오차단 1건이 관측됐다. 테스트는 매 실행에서 H16의 실제 처리 결과가 문장별 판정과 집계에 반영되는지 확인한다. 오차단 검출 자체는 별도의 오류 응답으로 검증한다.
+
+실제 첫 평가를 별도 승인한 경우의 명령:
+
+~~~sh
+LLM_EVAL_ALLOW_API=true ./gradlew llmEval -PrunLlmEval=true -PevalDataset=holdout -PevalRepeats=1
+~~~
+
+24회의 유료 호출을 시도하며 기존 보고서와 같은 경로 규칙을 따른다. 실측 결과를 보고 프롬프트나 검증을 조정했다면 해당 문장은 회귀 검증에 사용하고 이후 일반화 성능은 새 문장으로 확인한다.
+
+### 자동 테스트
+
 ~~~sh
 ./gradlew test --tests '*LlmEvaluationRunnerTest'
 ./gradlew test

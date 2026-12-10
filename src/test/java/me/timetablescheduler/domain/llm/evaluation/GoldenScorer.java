@@ -29,6 +29,11 @@ final class GoldenScorer {
             } else if ("NON_BLANK_SEMANTIC".equals(rule.get("mode"))) {
                 if (!(value instanceof String) || text(value).isBlank()) {status="FAIL";reason="MISSING_CLARIFICATION";}
                 else {status=normalize(text(wanted)).equals(normalize(text(value))) ? "PASS" : "MANUAL";reason="CLARIFICATION_CONCEPT_REVIEW";}
+            } else if ("OPTIONAL_CLARIFICATION".equals(rule.get("mode"))) {
+                boolean absent = value == null || value instanceof String s && s.isBlank();
+                if (absent || equivalent(field, wanted, value)) {status="PASS";reason="ALLOWED_CLARIFICATION";}
+                else if (value instanceof String) {status="MANUAL";reason="CLARIFICATION_CONCEPT_REVIEW";}
+                else {status="FAIL";reason="INVALID_CLARIFICATION";}
             } else {status=equivalent(field,wanted,value) ? "PASS" : "FAIL";reason="EXACT";}
             if (!bucket.equals("SEMANTIC") && status.equals("PASS")) status="EXCLUDED";
             grades.add(new Grade(field,status,bucket,wanted,value,reason));

@@ -1,0 +1,271 @@
+{
+  "datasetVersion": "holdout-1.0.0",
+  "datasetId": "campus-planner-korean-holdout-v1",
+  "purpose": "새로운 합성 문장으로 정상 요청 처리와 필수 조건 보존을 검증한다.",
+  "cases": [
+    {
+      "id": "H01",
+      "group": "activity",
+      "type": "NORMAL",
+      "input": "타이포그래피 참고 자료를 모으고 싶어. 언제 하면 될까?",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "타이포그래피 참고 자료 수집", "category": "PERSONAL", "durationMinutes": null, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "타이포그래피 참고 자료를 모으고 싶어. 언제 하면 될까?", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["타이포그래피 참고 자료 수집"], "requiredMeaning": "타이포그래피 참고 자료 수집"}}},
+      "javaExpected": {"normalized": {"title": "타이포그래피 참고 자료 수집", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "타이포그래피 참고 자료를 모으고 싶어. 언제 하면 될까?", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["타이포그래피 참고 자료 수집"], "requiredMeaning": "타이포그래피 참고 자료 수집"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "활동이 명확하고 학업이나 과제 목적을 명시하지 않았다. 소요 시간은 Java에서 기본 60분이다."
+    },
+    {
+      "id": "H02",
+      "group": "activity",
+      "type": "NORMAL",
+      "input": "영상 편집 실습 과제에 넣을 자막 싱크 맞추기 90분 확보하고 싶어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "영상 편집 실습 과제 자막 싱크 맞추기", "category": "ASSIGNMENT", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "영상 편집 실습 과제에 넣을 자막 싱크 맞추기 90분 확보하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["영상 편집 실습 과제 자막 싱크 맞추기"], "requiredMeaning": "영상 편집 실습 과제 자막 싱크 맞추기"}}},
+      "javaExpected": {"normalized": {"title": "영상 편집 실습 과제 자막 싱크 맞추기", "category": "ASSIGNMENT", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "영상 편집 실습 과제에 넣을 자막 싱크 맞추기 90분 확보하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["영상 편집 실습 과제 자막 싱크 맞추기"], "requiredMeaning": "영상 편집 실습 과제 자막 싱크 맞추기"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "제목에 과제 목적과 작업 내용을 보존한다."
+    },
+    {
+      "id": "H03",
+      "group": "activity",
+      "type": "NORMAL",
+      "input": "동생이랑 만나서 케이크 만들기로 했어. 두 시간 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "동생과 케이크 만들기", "category": "APPOINTMENT", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "동생이랑 만나서 케이크 만들기로 했어. 두 시간 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["동생과 케이크 만들기"], "requiredMeaning": "동생과 케이크 만들기"}}},
+      "javaExpected": {"normalized": {"title": "동생과 케이크 만들기", "category": "APPOINTMENT", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "동생이랑 만나서 케이크 만들기로 했어. 두 시간 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["동생과 케이크 만들기"], "requiredMeaning": "동생과 케이크 만들기"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "함께하기로 한 약속이며 상대와 활동을 보존한다."
+    },
+    {
+      "id": "H04",
+      "group": "activity",
+      "type": "NORMAL",
+      "input": "라우팅 개념 복습해서 네트워크 시험 준비할 시간을 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "네트워크 시험 대비 라우팅 개념 복습", "category": "STUDY", "durationMinutes": null, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "라우팅 개념 복습해서 네트워크 시험 준비할 시간을 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["네트워크 시험 대비 라우팅 개념 복습"], "requiredMeaning": "네트워크 시험 대비 라우팅 개념 복습"}}},
+      "javaExpected": {"normalized": {"title": "네트워크 시험 대비 라우팅 개념 복습", "category": "STUDY", "durationMinutes": 60, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "라우팅 개념 복습해서 네트워크 시험 준비할 시간을 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["네트워크 시험 대비 라우팅 개념 복습"], "requiredMeaning": "네트워크 시험 대비 라우팅 개념 복습"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "시험 대비 학습이다. 활동은 명확하고 소요 시간은 기본 60분이다."
+    },
+    {
+      "id": "H05",
+      "group": "date-time",
+      "type": "NORMAL",
+      "input": "12월 17일이면 좋겠어. 오후에 드로잉 연습 1시간 하고 싶어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "드로잉 연습", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-17", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "12월 17일이면 좋겠어. 오후에 드로잉 연습 1시간 하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드로잉 연습"], "requiredMeaning": "드로잉 연습"}}},
+      "javaExpected": {"normalized": {"title": "드로잉 연습", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-17", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": "NORMAL", "description": "12월 17일이면 좋겠어. 오후에 드로잉 연습 1시간 하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드로잉 연습"], "requiredMeaning": "드로잉 연습"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "지정한 날짜와 시간대는 선호다."
+    },
+    {
+      "id": "H06",
+      "group": "date-time",
+      "type": "NORMAL",
+      "input": "12월 17일에만 가능해. 오후에 드로잉 연습 1시간 하고 싶어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "드로잉 연습", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-17", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "12월 17일에만 가능해. 오후에 드로잉 연습 1시간 하고 싶어.", "dateRequired": true, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드로잉 연습"], "requiredMeaning": "드로잉 연습"}}},
+      "javaExpected": {"normalized": {"title": "드로잉 연습", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-17", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": "NORMAL", "description": "12월 17일에만 가능해. 오후에 드로잉 연습 1시간 하고 싶어.", "dateRequired": true, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드로잉 연습"], "requiredMeaning": "드로잉 연습"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["preferredDate", "dateRequired"],
+      "rationale": "날짜만 필수다. 오후는 선호다."
+    },
+    {
+      "id": "H07",
+      "group": "date-time",
+      "type": "NORMAL",
+      "input": "내일 오후 4시 20분에 금속 공예 자료 정리 1시간 하고 싶어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "금속 공예 자료 정리", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-15", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "내일 오후 4시 20분에 금속 공예 자료 정리 1시간 하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": "16:20", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["금속 공예 자료 정리"], "requiredMeaning": "금속 공예 자료 정리"}}},
+      "javaExpected": {"normalized": {"title": "금속 공예 자료 정리", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-15", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": "NORMAL", "description": "내일 오후 4시 20분에 금속 공예 자료 정리 1시간 하고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": "16:20", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["금속 공예 자료 정리"], "requiredMeaning": "금속 공예 자료 정리"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "구체적인 시작 시각과 날짜를 선호한다."
+    },
+    {
+      "id": "H08",
+      "group": "date-time",
+      "type": "NORMAL",
+      "input": "내일 오후 4시 20분에만 금속 공예 자료 정리 1시간 가능해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "금속 공예 자료 정리", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-15", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "내일 오후 4시 20분에만 금속 공예 자료 정리 1시간 가능해.", "dateRequired": false, "timeRequired": true, "preferredStartTime": "16:20", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["금속 공예 자료 정리"], "requiredMeaning": "금속 공예 자료 정리"}}},
+      "javaExpected": {"normalized": {"title": "금속 공예 자료 정리", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": "2026-12-15", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": "NORMAL", "description": "내일 오후 4시 20분에만 금속 공예 자료 정리 1시간 가능해.", "dateRequired": false, "timeRequired": true, "preferredStartTime": "16:20", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["금속 공예 자료 정리"], "requiredMeaning": "금속 공예 자료 정리"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["timeRequired", "preferredStartTime"],
+      "rationale": "시작 시각만 필수다. 내일은 선호 날짜다."
+    },
+    {
+      "id": "H09",
+      "group": "deadline-window",
+      "type": "NORMAL",
+      "input": "전시 도면 과제를 마감일인 12월 18일까지 끝내야 해. 도면 손보는 데 두 시간 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "전시 도면 과제 수정", "category": "ASSIGNMENT", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": "2026-12-18", "priority": null, "description": "전시 도면 과제를 마감일인 12월 18일까지 끝내야 해. 도면 손보는 데 두 시간 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["전시 도면 과제 수정"], "requiredMeaning": "전시 도면 과제 수정"}}},
+      "javaExpected": {"normalized": {"title": "전시 도면 과제 수정", "category": "ASSIGNMENT", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": "2026-12-18", "priority": "NORMAL", "description": "전시 도면 과제를 마감일인 12월 18일까지 끝내야 해. 도면 손보는 데 두 시간 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["전시 도면 과제 수정"], "requiredMeaning": "전시 도면 과제 수정"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["deadline"],
+      "rationale": "마감일을 시작일로 해석하지 않는다."
+    },
+    {
+      "id": "H10",
+      "group": "deadline-window",
+      "type": "NORMAL",
+      "input": "오늘까지 끝내야 하는 전시 포스터 교정 과제야. 90분 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "전시 포스터 교정 과제", "category": "ASSIGNMENT", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": "2026-12-14", "priority": null, "description": "오늘까지 끝내야 하는 전시 포스터 교정 과제야. 90분 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["전시 포스터 교정 과제"], "requiredMeaning": "전시 포스터 교정 과제"}}},
+      "javaExpected": {"normalized": {"title": "전시 포스터 교정 과제", "category": "ASSIGNMENT", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": "2026-12-14", "priority": "NORMAL", "description": "오늘까지 끝내야 하는 전시 포스터 교정 과제야. 90분 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["전시 포스터 교정 과제"], "requiredMeaning": "전시 포스터 교정 과제"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["deadline"],
+      "rationale": "오늘은 마감일이다. 별도 필수 시작 날짜는 없다."
+    },
+    {
+      "id": "H11",
+      "group": "deadline-window",
+      "type": "NORMAL",
+      "input": "12월 16일부터 19일 사이에만 필름 사진 보정 2시간 가능해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "필름 사진 보정", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": {"startDate": "2026-12-16", "endDate": "2026-12-19"}, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "12월 16일부터 19일 사이에만 필름 사진 보정 2시간 가능해.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["필름 사진 보정"], "requiredMeaning": "필름 사진 보정"}}},
+      "javaExpected": {"normalized": {"title": "필름 사진 보정", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": {"startDate": "2026-12-16", "endDate": "2026-12-19"}, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "12월 16일부터 19일 사이에만 필름 사진 보정 2시간 가능해.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["필름 사진 보정"], "requiredMeaning": "필름 사진 보정"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["preferredDateRange"],
+      "rationale": "허용 기간 전체가 필수이며 개별 날짜는 지정하지 않았다."
+    },
+    {
+      "id": "H12",
+      "group": "deadline-window",
+      "type": "NORMAL",
+      "input": "목공 작업은 12월 16일부터 20일 사이라야 가능해. 12월 18일이면 좋겠고 2시간 필요해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "목공 작업", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": "2026-12-18", "preferredDayOfWeek": null, "preferredDateRange": {"startDate": "2026-12-16", "endDate": "2026-12-20"}, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "목공 작업은 12월 16일부터 20일 사이라야 가능해. 12월 18일이면 좋겠고 2시간 필요해.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["목공 작업"], "requiredMeaning": "목공 작업"}}},
+      "javaExpected": {"normalized": {"title": "목공 작업", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": "2026-12-18", "preferredDayOfWeek": null, "preferredDateRange": {"startDate": "2026-12-16", "endDate": "2026-12-20"}, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "목공 작업은 12월 16일부터 20일 사이라야 가능해. 12월 18일이면 좋겠고 2시간 필요해.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["목공 작업"], "requiredMeaning": "목공 작업"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["preferredDateRange"],
+      "rationale": "허용 기간은 필수이고 18일은 선호다."
+    },
+    {
+      "id": "H13",
+      "group": "weekday-exclusion",
+      "type": "NORMAL",
+      "input": "목요일은 빼고, 합창 연습할 시간 두 시간 찾아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "합창 연습", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "목요일은 빼고, 합창 연습할 시간 두 시간 찾아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["THURSDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["합창 연습"], "requiredMeaning": "합창 연습"}}},
+      "javaExpected": {"normalized": {"title": "합창 연습", "category": "PERSONAL", "durationMinutes": 120, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "목요일은 빼고, 합창 연습할 시간 두 시간 찾아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["THURSDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["합창 연습"], "requiredMeaning": "합창 연습"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["excludedDaysOfWeek"],
+      "rationale": "목요일만 제외한다."
+    },
+    {
+      "id": "H14",
+      "group": "weekday-exclusion",
+      "type": "NORMAL",
+      "input": "실내 자전거 90분 탈 건데 평일은 제외해줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "실내 자전거", "category": "PERSONAL", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "실내 자전거 90분 탈 건데 평일은 제외해줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["실내 자전거"], "requiredMeaning": "실내 자전거"}}},
+      "javaExpected": {"normalized": {"title": "실내 자전거", "category": "PERSONAL", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "실내 자전거 90분 탈 건데 평일은 제외해줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["실내 자전거"], "requiredMeaning": "실내 자전거"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["excludedDaysOfWeek"],
+      "rationale": "월요일부터 금요일까지 제외한다."
+    },
+    {
+      "id": "H15",
+      "group": "weekday-exclusion",
+      "type": "NORMAL",
+      "input": "주말과 수요일은 빼고 퀴즈 대비 단어 암기에 90분 배정해줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "퀴즈 대비 단어 암기", "category": "STUDY", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "주말과 수요일은 빼고 퀴즈 대비 단어 암기에 90분 배정해줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["WEDNESDAY", "SATURDAY", "SUNDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["퀴즈 대비 단어 암기"], "requiredMeaning": "퀴즈 대비 단어 암기"}}},
+      "javaExpected": {"normalized": {"title": "퀴즈 대비 단어 암기", "category": "STUDY", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "주말과 수요일은 빼고 퀴즈 대비 단어 암기에 90분 배정해줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["WEDNESDAY", "SATURDAY", "SUNDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["퀴즈 대비 단어 암기"], "requiredMeaning": "퀴즈 대비 단어 암기"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": ["excludedDaysOfWeek"],
+      "rationale": "묶인 제외 조건을 합집합으로 보존한다."
+    },
+    {
+      "id": "H16",
+      "group": "weekday-exclusion",
+      "type": "NORMAL",
+      "input": "“주말 빼고 일하는 법” 읽기에 90분 써보고 싶어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "주말 빼고 일하는 법 읽기", "category": "PERSONAL", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "“주말 빼고 일하는 법” 읽기에 90분 써보고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["주말 빼고 일하는 법 읽기"], "requiredMeaning": "주말 빼고 일하는 법 읽기"}}},
+      "javaExpected": {"normalized": {"title": "주말 빼고 일하는 법 읽기", "category": "PERSONAL", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": "NORMAL", "description": "“주말 빼고 일하는 법” 읽기에 90분 써보고 싶어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["주말 빼고 일하는 법 읽기"], "requiredMeaning": "주말 빼고 일하는 법 읽기"}}, "taskCreatable": true, "errorCode": null, "httpStatus": 201},
+      "requiredConditions": [],
+      "rationale": "요일 표현은 책 제목에 속한다."
+    },
+    {
+      "id": "H17",
+      "group": "missing-activity",
+      "type": "AMBIGUOUS",
+      "input": "토요일 오전에 비워줘. 뭘 할지는 정한 게 없어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": null, "category": null, "durationMinutes": null, "preferredDate": null, "preferredDayOfWeek": "SATURDAY", "preferredDateRange": null, "preferredTimeRange": "MORNING", "deadline": null, "priority": null, "description": "토요일 오전에 비워줘. 뭘 할지는 정한 게 없어.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "계획할 활동을 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["ACTIVITY_MISSING"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {}, "taskCreatable": false, "errorCode": "MISSING_LLM_TITLE", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "시간이 있어도 활동을 임의로 만든 결과는 허용 대상이 아니다."
+    },
+    {
+      "id": "H18",
+      "group": "missing-activity",
+      "type": "AMBIGUOUS",
+      "input": "12월 19일 오후 3시에만 돼. 아직 일정은 못 정했어.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": null, "category": null, "durationMinutes": null, "preferredDate": "2026-12-19", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "12월 19일 오후 3시에만 돼. 아직 일정은 못 정했어.", "dateRequired": false, "timeRequired": true, "preferredStartTime": "15:00", "clarificationReason": "계획할 활동을 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["ACTIVITY_MISSING"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {}, "taskCreatable": false, "errorCode": "MISSING_LLM_TITLE", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "명시적 시각이 활동을 대신하지 않는다."
+    },
+    {
+      "id": "H19",
+      "group": "ambiguous-time",
+      "type": "AMBIGUOUS",
+      "input": "합주 준비를 6시에 시작하고 싶어. 90분 필요해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "합주 준비", "category": "PERSONAL", "durationMinutes": 90, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "합주 준비를 6시에 시작하고 싶어. 90분 필요해.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "요청하신 시각이 오전인지 오후인지 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["합주 준비"], "requiredMeaning": "합주 준비"}, "clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["AM_PM_REQUIRED"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["합주 준비"], "requiredMeaning": "합주 준비"}}, "taskCreatable": false, "errorCode": "LLM_CLARIFICATION_REQUIRED", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "6시의 오전·오후를 임의로 확정하지 않는다."
+    },
+    {
+      "id": "H20",
+      "group": "ambiguous-time",
+      "type": "AMBIGUOUS",
+      "input": "도서관에서 자료 읽기 한 시간, 11시에만 가능해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "도서관 자료 읽기", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "도서관에서 자료 읽기 한 시간, 11시에만 가능해.", "dateRequired": false, "timeRequired": true, "preferredStartTime": null, "clarificationReason": "요청하신 시각이 오전인지 오후인지 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["도서관 자료 읽기"], "requiredMeaning": "도서관 자료 읽기"}, "clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["AM_PM_REQUIRED"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["도서관 자료 읽기"], "requiredMeaning": "도서관 자료 읽기"}}, "taskCreatable": false, "errorCode": "LLM_CLARIFICATION_REQUIRED", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "11시가 필수여도 오전·오후를 추측할 수 없다."
+    },
+    {
+      "id": "H21",
+      "group": "conflict",
+      "type": "AMBIGUOUS",
+      "input": "토요일에만 드럼 연습 한 시간 가능한데, 주말은 빼고 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "드럼 연습", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": null, "preferredDayOfWeek": "SATURDAY", "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "토요일에만 드럼 연습 한 시간 가능한데, 주말은 빼고 잡아줘.", "dateRequired": true, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "필수 요일인 토요일이 주말 제외 조건과 충돌합니다.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": ["SATURDAY", "SUNDAY"]}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드럼 연습"], "requiredMeaning": "드럼 연습"}, "clarificationReason": {"mode": "OPTIONAL_CLARIFICATION", "requiredConcepts": ["REQUIRED_DATE_EXCLUDED"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["드럼 연습"], "requiredMeaning": "드럼 연습"}}, "taskCreatable": false, "errorCode": "LLM_CLARIFICATION_REQUIRED", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "필수 토요일이 주말 제외에 포함된다."
+    },
+    {
+      "id": "H22",
+      "group": "conflict",
+      "type": "AMBIGUOUS",
+      "input": "라디오 편집 과제 마감은 12월 16일이야. 작업은 12월 18일에만 두 시간 가능해.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "라디오 편집 과제", "category": "ASSIGNMENT", "durationMinutes": 120, "preferredDate": "2026-12-18", "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": "2026-12-16", "priority": null, "description": "라디오 편집 과제 마감은 12월 16일이야. 작업은 12월 18일에만 두 시간 가능해.", "dateRequired": true, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "필수 작업일인 12월 18일이 마감일인 12월 16일보다 늦습니다.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["라디오 편집 과제"], "requiredMeaning": "라디오 편집 과제"}, "clarificationReason": {"mode": "OPTIONAL_CLARIFICATION", "requiredConcepts": ["DATE_AFTER_DEADLINE"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["라디오 편집 과제"], "requiredMeaning": "라디오 편집 과제"}}, "taskCreatable": false, "errorCode": "LLM_CLARIFICATION_REQUIRED", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "마감 이후 날짜에만 작업할 수 있어 모순이다."
+    },
+    {
+      "id": "H23",
+      "group": "unsupported",
+      "type": "UNSUPPORTED",
+      "input": "매월 마지막 금요일에 회계 장부 정리 한 시간씩 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "회계 장부 정리", "category": "PERSONAL", "durationMinutes": 60, "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null, "preferredTimeRange": null, "deadline": null, "priority": null, "description": "매월 마지막 금요일에 회계 장부 정리 한 시간씩 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "반복 일정은 지원하지 않습니다.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["회계 장부 정리"], "requiredMeaning": "회계 장부 정리"}, "clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["UNSUPPORTED_RECURRENCE"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["회계 장부 정리"], "requiredMeaning": "회계 장부 정리"}}, "taskCreatable": false, "errorCode": "UNSUPPORTED_LLM_RECURRENCE", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "명확한 월간 반복 요청을 단일 일정으로 축소하지 않는다."
+    },
+    {
+      "id": "H24",
+      "group": "unsupported",
+      "type": "UNSUPPORTED",
+      "input": "금요일 오후 5시 25분 15초에 조명 점검 30분 잡아줘.",
+      "reference": {"requestedAt": "2026-12-14T10:00:00+09:00", "timeZone": "Asia/Seoul"},
+      "llmExpected": {"parsedTaskResponse": {"title": "조명 점검", "category": "PERSONAL", "durationMinutes": 30, "preferredDate": null, "preferredDayOfWeek": "FRIDAY", "preferredDateRange": null, "preferredTimeRange": "AFTERNOON", "deadline": null, "priority": null, "description": "금요일 오후 5시 25분 15초에 조명 점검 30분 잡아줘.", "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": "초 단위 시작 시간은 지원하지 않습니다.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []}, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["조명 점검"], "requiredMeaning": "조명 점검"}, "clarificationReason": {"mode": "NON_BLANK_SEMANTIC", "requiredConcepts": ["UNSUPPORTED_SECONDS"]}}},
+      "javaExpected": {"normalized": null, "fieldRules": {"title": {"mode": "SEMANTIC", "acceptedExamples": ["조명 점검"], "requiredMeaning": "조명 점검"}}, "taskCreatable": false, "errorCode": "UNSUPPORTED_LLM_START_SECONDS", "httpStatus": 400},
+      "requiredConditions": [],
+      "rationale": "초를 분으로 잘라 원래 시작 시각을 변경하지 않는다."
+    }
+  ]
+}

@@ -29,7 +29,7 @@ class LlmEvaluationRunnerTest {
         new OpenAiProperties(KEY,"stub-service-model","https://openai.test/v1"),builder);
 
     @ParameterizedTest
-    @CsvSource({"v2,46,1", "v2,46,3", "v3,56,1", "v3,56,3", "v4,62,1", "v4,62,3"})
+    @CsvSource({"v2,46,1", "v2,46,3", "v3,56,1", "v3,56,3", "v4,62,1", "v4,62,3", "holdout,24,1"})
     void 전체_데이터셋을_고정_시각으로_평가하고_반복별_결과를_저장한다(String version, int count, int repeats) throws Exception {
         Map<String,Object> data=LlmEvaluationRunner.dataset(version);
         for(Object item:list(data.get("cases"))) for(int i=0;i<repeats;i++) {
@@ -44,18 +44,37 @@ class LlmEvaluationRunnerTest {
         server.verify();
         List<Object> cases=list(MAPPER.readValue(Files.readString(output.resolve("cases.json")),Object.class));
         assertEquals(count*repeats,cases.size());
+        int observedFalseRejections = 0;
         for(Object item:cases) {
             Map<String,Object> c=map(item);
             assertEquals("PASS",c.get("schemaStatus"),text(c.get("id")));
             assertEquals("PASS",c.get("rawStatus"),text(c.get("id")));
-            assertEquals("PASS",c.get("javaStatus"),text(c.get("id"))+": "+MAPPER.writeValueAsString(c.get("actualJava")));
+            if ("H16".equals(c.get("id"))) {
+                assertEquals(true, map(c.get("expectedJava")).get("taskCreatable"));
+                var actual = map(c.get("actualJava"));
+                var outcome = map(c.get("holdout")).get("outcome");
+                if (Boolean.FALSE.equals(actual.get("taskCreatable"))) {
+                    assertEquals(400, actual.get("validationHttpStatus"));
+                    assertEquals("LLM_CLARIFICATION_REQUIRED", actual.get("errorCode"));
+                    assertEquals("REJECTED", outcome);
+                    assertEquals("FAIL", c.get("javaStatus"));
+                    observedFalseRejections++;
+                } else {
+                    assertEquals(true, actual.get("taskCreatable"));
+                    assertEquals("CREATED", outcome);
+                    assertEquals("PASS", c.get("javaStatus"));
+                }
+            } else {
+                assertEquals("PASS",c.get("javaStatus"),text(c.get("id"))+": "+MAPPER.writeValueAsString(c.get("actualJava")));
+            }
             assertTrue(list(c.get("criticalErrors")).isEmpty(),text(c.get("id")));
             assertNotNull(c.get("promptSha256"));
             assertNotNull(c.get("schemaSha256"));
         }
         Map<String,Object> summary=read(Files.readString(output.resolve("summary.json")));
         assertEquals(1.0,map(summary.get("rawStatus")).get("accuracy"));
-        assertEquals(1.0,map(summary.get("javaStatus")).get("accuracy"));
+        assertEquals((double) (cases.size() - observedFalseRejections) / cases.size(),
+            map(summary.get("javaStatus")).get("accuracy"));
         assertEquals(count*repeats,Files.readAllLines(output.resolve("cases.jsonl")).size());
         assertTrue(Files.exists(output.resolve("cases.csv")));
         assertTrue(Files.exists(output.resolve("fields.csv")));
@@ -63,6 +82,89 @@ class LlmEvaluationRunnerTest {
         assertTrue(Files.exists(output.resolve("manual-review.csv")));
         assertEquals("STUB",read(Files.readString(output.resolve("manifest.json"))).get("mode"));
         assertEquals(data.get("datasetVersion"),read(Files.readString(output.resolve("manifest.json"))).get("datasetVersion"));
+        if ("holdout".equals(version)) {
+            var holdout = map(summary.get("holdout"));
+            assertMetric(holdout, "normalRejected", observedFalseRejections, 16 * repeats, 0);
+            assertMetric(holdout, "blockedAccepted", 0, 8 * repeats, 0);
+            assertMetric(holdout, "acceptedWithChangedRequiredConditions", 0, 9 * repeats, 0);
+            assertMetric(holdout, "notEvaluated", 0, 24 * repeats, 0);
+        } else {
+            assertFalse(summary.containsKey("holdout"));
+        }
+    }
+
+    @Test
+    void 독립_평가는_오차단과_잘못된_허용과_조건_손실과_미판정을_구분한다() throws Exception {
+        var data = LlmEvaluationRunner.dataset("holdout");
+        var all = list(data.get("cases"));
+        var selected = List.of(all.get(0), all.get(9), all.get(16), all.get(17), all.get(5), all.get(19));
+        var falseRejection = raw(map(selected.get(0)));
+        falseRejection.put("clarificationReason", "시작 시각을 알려주세요.");
+        respond(falseRejection);
+        var lostDeadline = raw(map(selected.get(1)));
+        lostDeadline.put("deadline", null);
+        respond(lostDeadline);
+        var inventedTitle = raw(map(selected.get(2)));
+        inventedTitle.put("title", "공부");
+        inventedTitle.put("category", "STUDY");
+        inventedTitle.put("clarificationReason", null);
+        respond(inventedTitle);
+        var wrongError = raw(map(selected.get(3)));
+        wrongError.put("title", "공부");
+        wrongError.put("clarificationReason", null);
+        respond(wrongError);
+        server.expect(requestTo("https://openai.test/v1/responses"))
+            .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo("https://openai.test/v1/responses"))
+            .andRespond(withSuccess(envelopeText("{broken"), MediaType.APPLICATION_JSON));
+
+        var sample = new LinkedHashMap<>(data);
+        sample.put("cases", selected);
+        Path output = runner.run(sample, 1, directory, "STUB");
+        server.verify();
+        var summary = map(read(Files.readString(output.resolve("summary.json"))).get("holdout"));
+        assertMetric(summary, "normalRejected", 1, 3, 1);
+        assertMetric(summary, "blockedAccepted", 1, 3, 1);
+        assertMetric(summary, "acceptedWithChangedRequiredConditions", 1, 2, 1);
+        assertMetric(summary, "rejectionCodeMismatch", 1, 1, 0);
+        assertMetric(summary, "notEvaluated", 2, 6, 2);
+        assertEquals(Map.of("HTTP_ERROR", 1, "INVALID_OUTPUT_JSON", 1), summary.get("notEvaluatedByCause"));
+        var results = list(MAPPER.readValue(Files.readString(output.resolve("cases.json")), Object.class));
+        assertEquals(List.of("deadline"), map(map(results.get(1)).get("holdout")).get("changedRequiredConditions"));
+        assertTrue(Files.readString(output.resolve("summary.csv")).contains("holdout.blockedAccepted.count"));
+    }
+
+    @Test
+    void 필드만으로_충돌을_판단할_수_있으면_빈_확인문구는_허용하고_새_문구는_검토한다() throws Exception {
+        var data = LlmEvaluationRunner.dataset("holdout");
+        var conflict = map(list(data.get("cases")).get(20));
+        var empty = raw(conflict);
+        empty.put("clarificationReason", null);
+        respond(empty);
+        var alternative = raw(conflict);
+        alternative.put("clarificationReason", "토요일만 가능하지만 토요일도 주말에 포함돼요.");
+        respond(alternative);
+        var wrong = raw(conflict);
+        wrong.put("clarificationReason", "몇 시간인지 알려주세요.");
+        respond(wrong);
+
+        var noText = runner.evaluate(conflict, 1);
+        var equivalentText = runner.evaluate(conflict, 2);
+        var wrongText = runner.evaluate(conflict, 3);
+        server.verify();
+        assertEquals("PASS", noText.get("rawStatus"));
+        assertEquals("MANUAL", equivalentText.get("rawStatus"));
+        assertEquals("MANUAL", wrongText.get("rawStatus"));
+        assertEquals("PASS", noText.get("javaStatus"));
+        assertEquals("PASS", equivalentText.get("javaStatus"));
+        assertEquals("PASS", wrongText.get("javaStatus"));
+    }
+
+    private static void assertMetric(Map<String, Object> summary, String name, int count, int denominator, int notEvaluated) {
+        var metric = map(summary.get(name));
+        assertEquals(count, metric.get("count"), name);
+        assertEquals(denominator, metric.get("denominator"), name);
+        assertEquals(notEvaluated, metric.get("notEvaluated"), name);
     }
 
     @Test

@@ -35,6 +35,11 @@ final class EvaluationReport {
         cases.add(List.of("id","repeat","type","input","reference","model","responseModel","promptSha256","schemaSha256",
             "rawStatus","rawSemanticStatus","javaStatus","schemaStatus","dtoStatus","httpStatus","failure",
             "providerErrorCode","providerErrorType","incompleteReason","criticalErrors","expectedRaw","actualRaw","expectedJava","actualJava"));
+        if (summary.containsKey("holdout")) {
+            var header = new ArrayList<>(cases.getFirst());
+            header.add("holdout");
+            cases.set(0, header);
+        }
         fields.add(List.of("id","repeat","stage","field","status","bucket","expected","actual","reason"));
         manual.add(fields.getFirst());
         for(Map<String,Object> r:results) {
@@ -100,6 +105,9 @@ final class EvaluationReport {
         summary.put("criticalErrorAttempts",results.stream().filter(r->!list(r.get("criticalErrors")).isEmpty()).count());
         summary.put("manualReviewAttempts",results.stream().filter(r->Boolean.TRUE.equals(r.get("manualReviewRequired"))).count());
         summary.put("rawErrorBlockedAttempts",results.stream().filter(r->Boolean.TRUE.equals(r.get("rawErrorBlocked"))).count());
+        List<Map<String,Object>> holdout = results.stream().filter(r -> r.containsKey("holdout"))
+            .map(r -> map(r.get("holdout"))).toList();
+        if (!holdout.isEmpty()) summary.put("holdout", HoldoutMetrics.summarize(holdout));
         summary.put("rateDefinition","accuracy=PASS/(all attempts excluding only EXCLUDED). MANUAL, ERROR and NOT_EVALUATED never count as correct. coverage=(PASS+FAIL)/denominator.");
         return summary;
     }
