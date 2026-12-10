@@ -20,6 +20,7 @@ import me.timetablescheduler.domain.task.type.ExcludedWeekdays;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.LlmException;
+import me.timetablescheduler.global.exception.LlmException.ReasonCode;
 import org.springframework.stereotype.Service;
 
 // LLM 호출
@@ -67,7 +68,7 @@ public class LlmParsingService {
 		temporalNormalizer.validateSupportedRequest(request.message());
 		String schedulingSource = validateWeekdayExclusions(request.message(), parsed.excludedDaysOfWeek());
 		validateSourceIntent(schedulingSource, parsed);
-		validateClarification(parsed);
+		validateClarification(parsed, schedulingSource, requestedAt);
 		validateDateCondition(parsed);
 		validateDateRange(parsed.preferredDateRange());
 		ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, schedulingSource, requestedAt);
@@ -80,7 +81,6 @@ public class LlmParsingService {
 
 	// 검증
 	private void validate(ParsedTaskResponse response) {
-		validateClarification(response);
 		validateRequiredFields(response);
 		validateDuration(response.durationMinutes());
 		validateDateCondition(response);
@@ -89,14 +89,38 @@ public class LlmParsingService {
 		DateRange range = response.preferredDateRange();
 		if (ExcludedWeekdays.conflicts(response.excludedDaysOfWeek(), response.preferredDate(), response.preferredDayOfWeek(),
 			range == null ? null : range.startDate(), range == null ? null : range.endDate(), response.deadline(), response.dateRequired())) {
-			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+			throw clarification(hasRequiredDateConflict(response));
 		}
 	}
 
-	private void validateClarification(ParsedTaskResponse response) {
-		if (response.clarificationReason() != null && !response.clarificationReason().isBlank()) {
-			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+	private void validateClarification(ParsedTaskResponse response, String source, LocalDateTime requestedAt) {
+		if (response.clarificationReason() == null || response.clarificationReason().isBlank()) {
+			return;
 		}
+		boolean confirmedConflict = false;
+		if (hasRequiredDateConflict(response)) {
+			try {
+				validateDateRange(response.preferredDateRange());
+				confirmedConflict = hasRequiredDateConflict(temporalNormalizer.normalize(response, source, requestedAt));
+			} catch (LlmException ignored) {
+				// 원문과 추출 결과가 어긋나면 기존 확인 오류를 유지하고 구체적인 사유를 붙이지 않는다.
+			}
+		}
+		throw clarification(confirmedConflict);
+	}
+
+	private boolean hasRequiredDateConflict(ParsedTaskResponse response) {
+		Set<DayOfWeek> excluded = response.excludedDaysOfWeek();
+		return Boolean.TRUE.equals(response.dateRequired())
+			&& excluded.size() < DayOfWeek.values().length
+			&& (response.preferredDate() == null || response.preferredDayOfWeek() == null)
+			&& ExcludedWeekdays.conflictsWithRequiredDate(excluded, response.preferredDate(),
+				response.preferredDayOfWeek(), response.dateRequired());
+	}
+
+	private LlmException clarification(boolean requiredDateConflict) {
+		return requiredDateConflict ? new LlmException(ReasonCode.REQUIRED_DATE_EXCLUDED)
+			: new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
 	}
 
 	private void validateRequiredFields(ParsedTaskResponse response) {
@@ -225,7 +249,7 @@ public class LlmParsingService {
 			int hour = hourNumber(hours.group(1));
 			int minute = hours.group(2) != null ? Integer.parseInt(hours.group(2)) : hours.group(3) != null ? 30 : 0;
 			if (hour >= 1 && hour <= 12 && period == null) {
-				throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+				throw new LlmException(ReasonCode.AM_PM_REQUIRED);
 			}
 			hour = normalizePeriodHour(hour, period);
 			sourceTime = verifySourceTime(parsed, sourceTime, hour, minute);
@@ -256,7 +280,7 @@ public class LlmParsingService {
 			if (!isInsideQuotedActivityTitle(source, start, end)) {
 				// 이번 주말이나 특정 날짜의 제외를 모든 주의 제외로 확대하지 않는다.
 				if (exclusions.group("scope") != null) {
-					throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+					throw new LlmException(ReasonCode.SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED);
 				}
 				addExcludedDays(expected, exclusions.group("days"));
 			}

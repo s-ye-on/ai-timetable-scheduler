@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import me.timetablescheduler.auth.jwt.JwtTokenService;
 import me.timetablescheduler.domain.calendar.CalendarService;
+import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.preference.Preference;
@@ -213,6 +214,84 @@ class LlmNaturalLanguageIntegrationTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @ValueSource(strings = "10월 24일은 토요일이라 주말 제외 조건과 충돌해요.")
+    void 필수_날짜가_제외_요일이면_모델_문구와_무관하게_같은_사유로_차단한다(String clarification)
+        throws Exception {
+        String source = "10월 24일에만 공부 1시간, 주말 빼고";
+        var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, LocalDate.of(2026, 10, 24),
+            null, null, null, null, null, source, true, false, null, clarification, null, null,
+            Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"))
+            .andExpect(jsonPath("$.reasonCode").value("REQUIRED_DATE_EXCLUDED"))
+            .andExpect(content().string(org.hamcrest.Matchers.not(
+                org.hamcrest.Matchers.containsString("10월 24일은 토요일이라 주말 제외 조건과 충돌해요."))));
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+        verifyNoInteractions(calendar);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "7시에만 과제할 수 있어|AM_PM_REQUIRED",
+        "이번 주말만 빼고 과제 1시간|SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED"
+    })
+    void 현재_검사로_확인한_오전_오후_누락과_특정_기간_제외를_구분한다(String source, String reasonCode)
+        throws Exception {
+        var raw = new ParsedTaskResponse("과제", TaskCategory.ASSIGNMENT, 60, null, null, null,
+            null, null, null, source, false, true, LocalTime.of(19, 0), null);
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"))
+            .andExpect(jsonPath("$.reasonCode").value(reasonCode));
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "금요일에만 과제 1시간, 주말 빼고|false",
+        "10월 24일에만 과제 1시간, 주말 빼고|true"
+    })
+    void 모델의_날짜나_허용_기간을_검증할_수_없으면_충돌을_단정하지_않는다(String source, boolean invalidRange)
+        throws Exception {
+        DateRange range = invalidRange ? new DateRange(null, LocalDate.of(2026, 10, 25)) : null;
+        var raw = new ParsedTaskResponse("과제", TaskCategory.ASSIGNMENT, 60, LocalDate.of(2026, 10, 24),
+            null, range, null, null, null, source, true, false, null, "주말 조건과 충돌합니다.", null, null,
+            Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"))
+            .andExpect(jsonPath("$.reasonCode").doesNotHaveJsonPath());
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+    }
+
+    @Test
+    void 선호_날짜의_요일이_제외되어도_필수_날짜_충돌로_차단하지_않는다() throws Exception {
+        String source = "가능하면 10월 24일에 공부 1시간, 주말 빼고";
+        var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, LocalDate.of(2026, 10, 24),
+            null, null, null, null, null, source, false, false, null, null, null, null,
+            Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.dateRequired").value(false))
+            .andExpect(jsonPath("$.excludedDaysOfWeek", org.hamcrest.Matchers.containsInAnyOrder("SATURDAY", "SUNDAY")));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {
         "주말빼고 영어공부를 4시간씩 하고 싶어", "주말을 제외하고 영어공부 4시간",
         "주말에는 말고 공부 1시간", "평일 빼고 독서 1시간",
@@ -225,7 +304,8 @@ class LlmNaturalLanguageIntegrationTest {
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"));
+            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"))
+            .andExpect(jsonPath("$.reasonCode").doesNotHaveJsonPath());
         assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
         assertThat(recommendationRepository.findAll()).noneMatch(candidate -> candidate.getUser().getId().equals(user.getId()));
         verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));

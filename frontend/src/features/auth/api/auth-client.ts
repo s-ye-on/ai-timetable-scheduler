@@ -7,6 +7,7 @@ export class AuthApiError extends Error {
     readonly status = 0,
     readonly fieldErrors: AuthFieldErrors & Record<string, string> = {},
     readonly code?: string,
+    readonly reasonCode?: string,
   ) {
     super(message);
     this.name = 'AuthApiError';
@@ -51,7 +52,9 @@ function authError(status: number, body: unknown, registration = false, credenti
     : status === 400 ? '입력 내용을 확인해 주세요.'
     : status === 403 ? '이 작업에 접근할 권한이 없습니다.'
     : '서버 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
-  return new AuthApiError(message, status, fields, code);
+  const reasonCode = !credentials && status === 400 && code === 'LLM_CLARIFICATION_REQUIRED'
+    && isRecord(body) && typeof body.reasonCode === 'string' ? body.reasonCode : undefined;
+  return new AuthApiError(message, status, fields, code, reasonCode);
 }
 
 function parseTokens(value: unknown): AuthTokens {

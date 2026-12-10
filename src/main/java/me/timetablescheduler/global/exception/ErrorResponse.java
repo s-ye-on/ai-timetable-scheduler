@@ -1,5 +1,6 @@
 package me.timetablescheduler.global.exception;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -13,7 +14,8 @@ public record ErrorResponse(
 	int status,
 	OffsetDateTime timestamp,
 	String path,
-	List<FieldError> fieldErrors
+	List<FieldError> fieldErrors,
+	@JsonInclude(JsonInclude.Include.NON_NULL) String reasonCode
 ) {
 
 	@Builder
@@ -22,6 +24,10 @@ public record ErrorResponse(
 
 	// 비즈니스 예외용
 	public static ErrorResponse of(ExceptionCode exceptionCode, String path) {
+		return of(exceptionCode, path, null);
+	}
+
+	public static ErrorResponse of(ExceptionCode exceptionCode, String path, String reasonCode) {
 		return ErrorResponse.builder()
 			.code(exceptionCode.name())
 			.message(exceptionCode.getMessage())
@@ -29,6 +35,7 @@ public record ErrorResponse(
 			.timestamp(OffsetDateTime.now())
 			.path(path)
 			.fieldErrors(List.of())
+			.reasonCode(reasonCode)
 			.build();
 	}
 

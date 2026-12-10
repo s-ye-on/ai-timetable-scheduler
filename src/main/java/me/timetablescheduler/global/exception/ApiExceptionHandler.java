@@ -19,7 +19,9 @@ public class ApiExceptionHandler {
 
 		log.warn("Business Exception 발생 : {} ", code.name());
 
-		ErrorResponse response = ErrorResponse.of(code, request.getRequestURI());
+		String reasonCode = e instanceof LlmException llm && llm.getReasonCode() != null
+			? llm.getReasonCode().name() : null;
+		ErrorResponse response = ErrorResponse.of(code, request.getRequestURI(), reasonCode);
 
 		return ResponseEntity
 			.status(code.getStatus())

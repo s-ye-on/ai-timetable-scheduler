@@ -20,8 +20,7 @@ public final class ExcludedWeekdays {
         }
 
         // 기존 데이터에서 null인 날짜 필수 플래그도 추천 정책과 동일하게 해석한다.
-        boolean fixedDate = !Boolean.FALSE.equals(dateRequired);
-        if (fixedDate && (date != null && excluded.contains(date.getDayOfWeek()) || day != null && excluded.contains(day))) {
+        if (conflictsWithRequiredDate(excluded, date, day, dateRequired)) {
             return true;
         }
         if (first == null || last == null) {
@@ -35,5 +34,11 @@ public final class ExcludedWeekdays {
             }
         }
         return true;
+    }
+
+    public static boolean conflictsWithRequiredDate(Set<DayOfWeek> excluded, LocalDate date, DayOfWeek day,
+        Boolean dateRequired) {
+        return !Boolean.FALSE.equals(dateRequired)
+            && (date != null && excluded.contains(date.getDayOfWeek()) || day != null && excluded.contains(day));
     }
 }

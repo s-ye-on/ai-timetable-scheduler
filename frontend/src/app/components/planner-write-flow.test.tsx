@@ -42,6 +42,35 @@ it.each([
   expect(window.location.hash).toBe('#planner');
 });
 
+it.each([
+  ['REQUIRED_DATE_EXCLUDED', '분석한 필수 날짜나 요일이 제외 조건과 겹쳐요.'],
+  ['AM_PM_REQUIRED', '요청하신 시각이 오전인지 오후인지 알려주세요.'],
+  ['SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED', '특정 날짜나 주에만 요일을 제외하는 조건은 아직 지원하지 않아요.'],
+  ['UNKNOWN_REASON', '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],
+  ['constructor', '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],
+  [42, '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],
+] as const)('확인_사유_%s를_안내하고_입력을_보존하며_재요청하지_않는다', async (reasonCode, message) => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  const path = '/tasks/natural-language';
+  fixture.transport.mockImplementation((url, options) => url === path
+    ? Promise.resolve(fixtureJson({ code: 'LLM_CLARIFICATION_REQUIRED', reasonCode, message: '표시하면 안 되는 모델 문구' }, 400))
+    : original(url, options));
+
+  mount(fixture);
+  const user = userEvent.setup();
+  const input = await screen.findByLabelText('어떤 일정을 계획하고 있나요?');
+  await user.type(input, '수정할 일정 요청');
+  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(message);
+  expect(alert).not.toHaveTextContent('표시하면 안 되는 모델 문구');
+  expect(input).toHaveValue('수정할 일정 요청');
+  expect(screen.queryByRole('button', { name: '추천 시간 찾기' })).not.toBeInTheDocument();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([url]) => url)).toEqual([path]);
+});
+
 it('이전_Task에서_새_분석으로_이동한_뒤_실패하면_이전_조건과_후보를_남기지_않는다', async () => {
   const fixture = createTaskFixture([fixtureTask(1)], { 1: [fixtureRecommendation(1)] });
   const original = fixture.transport.getMockImplementation()!;

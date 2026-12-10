@@ -12,8 +12,18 @@ const INPUT_ERRORS: Record<string, string> = {
   UNSUPPORTED_LLM_RELATIVE_START_RANGE: '최소 시작 시각 조건은 지원하지 않아요. 원하는 시작 시각을 지정해 주세요.',
   UNSUPPORTED_LLM_RECURRENCE: '반복 일정은 현재 지원하지 않아요. 한 번의 일정으로 요청해 주세요.',
 };
+const CLARIFICATION_MESSAGES: Record<string, string> = {
+  REQUIRED_DATE_EXCLUDED: '분석한 필수 날짜나 요일이 제외 조건과 겹쳐요. 날짜나 제외할 요일을 확인해 주세요.',
+  AM_PM_REQUIRED: '요청하신 시각이 오전인지 오후인지 알려주세요. 예를 들어 오후 7시라고 적어 주세요.',
+  SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED: '특정 날짜나 주에만 요일을 제외하는 조건은 아직 지원하지 않아요. 가능한 날짜를 지정해 주세요.',
+};
+
 export function plannerError(error: unknown, kind: 'analysis' | 'generation') {
-  const { code, status } = (error || {}) as { code?: string; status?: number };
+  const { code, status, reasonCode } = (error || {}) as { code?: string; status?: number; reasonCode?: string };
+  if (kind === 'analysis' && status === 400 && code === 'LLM_CLARIFICATION_REQUIRED'
+    && typeof reasonCode === 'string' && Object.hasOwn(CLARIFICATION_MESSAGES, reasonCode)) {
+    return { title: '입력 내용을 확인해 주세요', message: CLARIFICATION_MESSAGES[reasonCode], uncertain: false };
+  }
   if (code && Object.hasOwn(INPUT_ERRORS, code)) return { title: '입력 내용을 확인해 주세요', message: INPUT_ERRORS[code], uncertain: false };
   if (code === 'OPENAI_API_FAILED') return { title: 'AI 분석 서비스에 연결하지 못했어요', message: '잠시 후 다시 시도해 주세요. 이전 분석 결과로 추천하지 않아요.', uncertain: false };
   if (code && ['GOOGLE_CALENDAR_FREE_BUSY_FAILED', 'GOOGLE_OAUTH_TOKEN_REFRESH_FAILED', 'GOOGLE_OAUTH_CONFIGURATION_INVALID'].includes(code)) {
