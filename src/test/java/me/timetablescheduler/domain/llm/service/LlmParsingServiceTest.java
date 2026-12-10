@@ -15,6 +15,8 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Set;
+import me.timetablescheduler.domain.llm.dto.RelativeStartMode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -392,7 +394,7 @@ class LlmParsingServiceTest {
 	}
 
 	@Test
-	void 지원하지_않는_복수조건_제외조건_완화기간_분단위마감은_확인을_요청한다() {
+	void 복수_요일_선택과_제외_누락과_완화_기간과_분_단위_마감은_확인을_요청한다() {
 		LlmParsingService service = 응답을_반환하는_서비스_생성(시각_분석_응답_생성(DayOfWeek.TUESDAY, null, false, false));
 
 		for (String message : List.of(
@@ -403,6 +405,170 @@ class LlmParsingServiceTest {
 		)) {
 			확인_필요_오류_검증(service, message);
 		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {
+		"주말빼고 영어공부를 4시간씩 하고 싶어",
+		"주말 빼고 영어공부 4시간", "주말은 제외하고 공부 1시간",
+		"주말을 제외한 날짜에 공부 1시간", "주말에는 말고 공부 1시간",
+		"평일빼고 독서 1시간", "평일을 제외하고 독서 1시간",
+		"평일은 말고 독서 1시간", "이번 주말 제외하고 과제 1시간",
+		"“주말 빼고” 공부 1시간", "주말 빼고 “영어 문법” 독서 1시간"
+	})
+	void 요일집합_제외가_성공응답에서_누락되어도_확인을_요청한다(String source) {
+		var raw = 시각_분석_응답_생성(null, null, false, false);
+		확인_필요_오류_검증(응답을_반환하는_서비스_생성(raw), source);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {
+		"주말빼고 공부 1시간", "주말에는 말고 공부 1시간", "“주말 빼고” 공부 1시간"
+	})
+	void 명시한_주말_제외를_보존하고_다른_날짜_조건을_추가하지_않는다(String source) {
+		Set<DayOfWeek> weekend = Set.of(DayOfWeek.SUNDAY, DayOfWeek.SATURDAY);
+		var service = 응답을_반환하는_서비스_생성(제외_응답(weekend, null, null, false, null));
+		var result = service.parseTask(new LlmParseRequest(source));
+		assertEquals(weekend, result.excludedDaysOfWeek());
+		assertEquals(source, result.description());
+		assertNull(result.preferredDate());
+		assertNull(result.preferredDayOfWeek());
+		assertNull(result.preferredDateRange());
+		assertFalse(result.dateRequired());
+	}
+
+	@Test
+	void 평일_제외는_월요일부터_금요일을_모두_보존한다() {
+		var weekdays = Set.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+			DayOfWeek.THURSDAY, DayOfWeek.FRIDAY);
+		var service = 응답을_반환하는_서비스_생성(제외_응답(weekdays, null, null, false, null));
+		assertEquals(weekdays, service.parseTask(new LlmParseRequest("평일을 제외하고 공부 1시간")).excludedDaysOfWeek());
+	}
+
+	@Test
+	void 선호하는_목요일과_제외하는_화요일을_분리한다() {
+		var service = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.TUESDAY),
+			DayOfWeek.THURSDAY, null, false, null));
+		var result = service.parseTask(new LlmParseRequest("목요일이면 좋고 화요일은 빼줘 공부 1시간"));
+		assertEquals(LocalDate.of(2026, 10, 22), result.preferredDate());
+		assertEquals(Set.of(DayOfWeek.TUESDAY), result.excludedDaysOfWeek());
+		assertFalse(result.dateRequired());
+	}
+
+	@Test
+	void 화요일_제외와_이번_주_허용_기간을_함께_보존한다() {
+		String source = "화요일을 제외하고 이번 주에 공부 1시간";
+		var expected = new DateRange(LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25));
+		for (DateRange rawRange : java.util.Arrays.asList(null, expected)) {
+			var service = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.TUESDAY), null, rawRange, false, null));
+			var result = service.parseTask(new LlmParseRequest(source));
+			assertEquals(expected, result.preferredDateRange());
+			assertEquals(Set.of(DayOfWeek.TUESDAY), result.excludedDaysOfWeek());
+			assertNull(result.preferredDayOfWeek());
+			assertNull(result.preferredDate());
+		}
+		var narrowed = new DateRange(expected.startDate(), expected.startDate().plusDays(1));
+		var service = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.TUESDAY), null, narrowed, false, null));
+		확인_필요_오류_검증(service, source);
+	}
+
+	@Test
+	void 복수_제외에서_한_요일이라도_누락되거나_추가되면_확인을_요청한다() {
+		for (var wrong : List.of(Set.of(DayOfWeek.SATURDAY), Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY))) {
+			var service = 응답을_반환하는_서비스_생성(제외_응답(wrong, null, null, false, null));
+			확인_필요_오류_검증(service, "주말 빼고 공부 1시간");
+		}
+		var fabricated = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.TUESDAY), null, null, false, null));
+		확인_필요_오류_검증(fabricated, "공부 1시간");
+		확인_필요_오류_검증(fabricated, "“화요일 빼고 떠나는 여행” 독서 1시간");
+	}
+
+	@Test
+	void 주말과_수요일을_함께_제외할_때_수요일만_반환하면_확인을_요청한다() {
+		String source = "주말과 수요일은 빼고 공부 1시간";
+		var wednesday = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.WEDNESDAY), null, null, false, null));
+		확인_필요_오류_검증(wednesday, source);
+		var excluded = Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY);
+		var exact = 응답을_반환하는_서비스_생성(제외_응답(excluded, null, null, false, null));
+		assertEquals(excluded, exact.parseTask(new LlmParseRequest(source)).excludedDaysOfWeek());
+	}
+
+	@Test
+	void 특정_주말_제외를_모든_주말_제외로_확대하면_확인을_요청한다() {
+		var service = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+			null, null, false, null));
+		확인_필요_오류_검증(service, "이번 주말만 빼고 공부 1시간");
+		var saturday = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.SATURDAY), null, null, false, null));
+		확인_필요_오류_검증(saturday, "다음 주 토요일 제외하고 공부 1시간");
+		확인_필요_오류_검증(saturday, "이번 주 토요일만 빼고 공부 1시간");
+		확인_필요_오류_검증(saturday, "10월 24일 토요일 제외하고 공부 1시간");
+		확인_필요_오류_검증(saturday, "10월24일 토요일 제외하고 공부 1시간");
+		확인_필요_오류_검증(saturday, "2026년10월24일토요일 빼고 공부 1시간");
+		확인_필요_오류_검증(saturday, "오늘 토요일을 제외하고 공부 1시간");
+		확인_필요_오류_검증(saturday, "내일토요일만 빼고 공부 1시간");
+		확인_필요_오류_검증(saturday, "2026-10-24 토요일 제외하고 공부 1시간");
+	}
+
+	@Test
+	void 제외한_화요일을_선호_요일이나_날짜로_함께_반환하면_확인을_요청한다() {
+		String source = "화요일 빼고 공부 1시간";
+		var tuesday = Set.of(DayOfWeek.TUESDAY);
+		var bogusDay = 제외_응답(tuesday, DayOfWeek.TUESDAY, null, false, null);
+		var bogusDate = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, LocalDate.of(2026, 10, 20), null,
+			null, null, null, null, source, false, false, null, null, null, null, tuesday);
+		확인_필요_오류_검증(응답을_반환하는_서비스_생성(bogusDay), source);
+		확인_필요_오류_검증(응답을_반환하는_서비스_생성(bogusDate), source);
+	}
+
+	@Test
+	void 필수_토요일과_주말_제외의_모순은_확인을_요청한다() {
+		var service = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+			DayOfWeek.SATURDAY, null, true, null));
+		확인_필요_오류_검증(service, "토요일에만 공부할 수 있고 주말은 빼고 잡아줘");
+	}
+
+	@Test
+	void 상대_시작_시각에도_제외를_보존하고_충돌하는_요일은_막는다() {
+		var allowed = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.TUESDAY), null, null, true, RelativeStartMode.EXACT));
+		var result = allowed.parseTask(new LlmParseRequest("화요일 빼고 한 시간 뒤에 공부 1시간"));
+		assertEquals(Set.of(DayOfWeek.TUESDAY), result.excludedDaysOfWeek());
+		assertEquals(LocalDate.of(2026, 10, 19), result.preferredDate());
+		assertEquals(LocalTime.of(11, 0), result.preferredStartTime());
+		var excluded = 응답을_반환하는_서비스_생성(제외_응답(Set.of(DayOfWeek.MONDAY), null, null, true, RelativeStartMode.EXACT));
+		확인_필요_오류_검증(excluded, "월요일 빼고 한 시간 뒤에 공부 1시간");
+	}
+
+	private ParsedTaskResponse 제외_응답(Set<DayOfWeek> excluded, DayOfWeek preferred, DateRange range,
+		boolean dateRequired, RelativeStartMode relativeStart) {
+		return new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, null, preferred, range, null,
+			null, null, null, dateRequired, relativeStart != null, null, null,
+			relativeStart, relativeStart == null ? null : 60, excluded);
+	}
+
+	@Test
+	void 제외조건을_임의의_연속기간으로_바꾼_응답도_허용하지_않는다() {
+		var raw = 응답_빌더_생성()
+			.허용_기간(new DateRange(LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 8)))
+			.생성();
+		String source = "주말 빼고 공부 1시간";
+		확인_필요_오류_검증(응답을_반환하는_서비스_생성(raw), source);
+		var inventedRange = 제외_응답(Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), null,
+			new DateRange(LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 23)), false, null);
+		확인_필요_오류_검증(응답을_반환하는_서비스_생성(inventedRange), source);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {
+		"주말여행 사진 정리 1시간", "평일 일기 정리 1시간",
+		"주말 계획표에서 사진을 빼고 보고서 작성 1시간",
+		"평일에 덧셈 빼기 공부 1시간", "영어공부 4시간",
+		"주말 빼고라는 책 독서 1시간", "주말 제외라는 제목 수정 1시간",
+		"“주말 빼고 떠나는 여행” 독서 1시간", "‘평일 제외하고 떠나는 여행’ 책 읽기 1시간",
+		"“화요일 빼고 떠나는 여행” 독서 1시간"
+	})
+	void 제외조건이_아닌_활동명은_오차단하지_않는다(String source) {
+		var raw = 시각_분석_응답_생성(null, null, false, false);
+		assertDoesNotThrow(() -> 응답을_반환하는_서비스_생성(raw).parseTask(new LlmParseRequest(source)));
 	}
 
 	@Test

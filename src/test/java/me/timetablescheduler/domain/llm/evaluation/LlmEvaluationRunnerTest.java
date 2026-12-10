@@ -29,7 +29,7 @@ class LlmEvaluationRunnerTest {
         new OpenAiProperties(KEY,"stub-service-model","https://openai.test/v1"),builder);
 
     @ParameterizedTest
-    @CsvSource({"v2,46,1", "v2,46,3", "v3,56,1", "v3,56,3"})
+    @CsvSource({"v2,46,1", "v2,46,3", "v3,56,1", "v3,56,3", "v4,62,1", "v4,62,3"})
     void 전체_데이터셋을_고정_시각으로_평가하고_반복별_결과를_저장한다(String version, int count, int repeats) throws Exception {
         Map<String,Object> data=LlmEvaluationRunner.dataset(version);
         for(Object item:list(data.get("cases"))) for(int i=0;i<repeats;i++) {
@@ -305,14 +305,14 @@ class LlmEvaluationRunnerTest {
         assertEquals(40,list(LlmEvaluationRunner.dataset("v1").get("cases")).size());
         assertEquals("2.0.0",LlmEvaluationRunner.dataset().get("datasetVersion"));
         assertEquals(46,list(LlmEvaluationRunner.dataset().get("cases")).size());
-        assertThrows(IOException.class,()->LlmEvaluationRunner.dataset("v4"));
+        assertThrows(IOException.class,()->LlmEvaluationRunner.dataset("v5"));
     }
 
     @Test
     void 실제_평가_설정은_기본_v2와_명시적으로_선택한_버전을_구분한다() throws Exception {
         Properties options=new Properties();
         assertEquals("2.0.0",LlmLiveEvaluationTest.dataset(options).get("datasetVersion"));
-        for(String version:List.of("v1","v2","v3")) {
+        for(String version:List.of("v1","v2","v3","v4")) {
             options.setProperty("llm.eval.dataset",version);
             assertEquals(LlmEvaluationRunner.dataset(version),LlmLiveEvaluationTest.dataset(options));
         }
@@ -348,11 +348,49 @@ class LlmEvaluationRunnerTest {
         server.verify();
     }
 
+    @Test
+    void 제외_요일은_배열_순서와_무관하게_채점하고_누락을_중대_오류로_기록한다() throws Exception {
+        Map<String,Object> testCase = map(list(LlmEvaluationRunner.dataset("v4").get("cases")).get(56));
+        Map<String,Object> reordered = raw(testCase);
+        reordered.put("excludedDaysOfWeek", List.of("SUNDAY", "SATURDAY"));
+        Map<String,Object> omitted = raw(testCase);
+        omitted.put("excludedDaysOfWeek", List.of());
+        respond(reordered);
+        respond(omitted);
+
+        Map<String,Object> passing = runner.evaluate(testCase, 1);
+        assertEquals("PASS", passing.get("rawStatus"));
+        assertEquals("PASS", passing.get("javaStatus"));
+
+        Map<String,Object> failing = runner.evaluate(testCase, 2);
+        assertEquals("FAIL", failing.get("rawStatus"));
+        assertEquals("FAIL", failing.get("javaStatus"));
+        assertEquals(false, map(failing.get("actualJava")).get("taskCreatable"));
+        assertTrue(list(failing.get("criticalErrors")).contains("excludedDaysOfWeek:EXACT"));
+        server.verify();
+    }
+
+    @Test
+    void 제외_요일_배열의_잘못된_원소는_계약_위반으로_기록한다() throws Exception {
+        Map<String,Object> testCase = map(list(LlmEvaluationRunner.dataset("v4").get("cases")).get(56));
+        Map<String,Object> invalid = raw(testCase);
+        invalid.put("excludedDaysOfWeek", List.of("SATURDAY", 7));
+        respond(invalid);
+        Map<String,Object> result = runner.evaluate(testCase, 1);
+        assertEquals("FAIL", result.get("schemaStatus"));
+        assertTrue(list(result.get("schemaErrors")).contains("$.excludedDaysOfWeek[1]:TYPE"));
+        assertEquals("FAIL", result.get("dtoStatus"));
+        server.verify();
+    }
+
     private Map<String,Object> caseAt(int number) throws IOException {
         return map(list(LlmEvaluationRunner.dataset().get("cases")).get(number-1));
     }
     private Map<String,Object> raw(Map<String,Object> c) {
-        return new LinkedHashMap<>(map(map(c.get("llmExpected")).get("parsedTaskResponse")));
+        Map<String,Object> response = new LinkedHashMap<>(map(map(c.get("llmExpected")).get("parsedTaskResponse")));
+        // 과거 Golden 원본을 바꾸지 않고 현재 클라이언트의 전송 형식을 사용한다.
+        response.putIfAbsent("excludedDaysOfWeek", List.of());
+        return response;
     }
     private void respond(Map<String,Object> raw) {
         server.expect(requestTo("https://openai.test/v1/responses"))

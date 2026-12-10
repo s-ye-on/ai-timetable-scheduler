@@ -131,6 +131,10 @@ public class RecommendationPolicy {
 					reasons.add("요청하신 시작 시각이 이미 지났어요.");
 					continue;
 				}
+			if (task.getExcludedDaysOfWeek().contains(date.getDayOfWeek())) {
+				reasons.add("요청하신 날짜의 요일은 제외 조건에 포함돼 있어요.");
+				continue;
+			}
 				if (!allowedDates.contains(date)) {
 					reasons.add("요청하신 날짜가 현재 탐색 범위·허용 기간·마감일 조건에 맞지 않아요.");
 					continue;
@@ -243,7 +247,9 @@ public class RecommendationPolicy {
 		if (task.getPreferredEndDate() != null && last.isAfter(task.getPreferredEndDate())) last = task.getPreferredEndDate();
 		if (task.getDeadline() != null && last.isAfter(task.getDeadline())) last = task.getDeadline();
 		List<LocalDate> dates = new ArrayList<>();
+		var excludedDays = task.getExcludedDaysOfWeek();
 		for (LocalDate date = first; !date.isAfter(last); date = date.plusDays(1)) {
+			if (excludedDays.contains(date.getDayOfWeek())) continue;
 			if (!dateHard || task.getPreferredDayOfWeek() == null || date.getDayOfWeek() == task.getPreferredDayOfWeek()) dates.add(date);
 		}
 		return dates;

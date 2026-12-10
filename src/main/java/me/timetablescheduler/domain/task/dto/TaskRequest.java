@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Size;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Set;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
@@ -56,8 +57,23 @@ public sealed interface TaskRequest
 		TaskPriority priority,
 
 		@Size(max = 500, message = "할 일 설명은 500자를 넘어갈 수 없습니다.")
-		String description
+		String description,
+
+		@Size(max = 7)
+		Set<@NotNull DayOfWeek> excludedDaysOfWeek
 	) implements TaskRequest {
+		public Update(
+			String title, TaskCategory category, Integer durationMinutes, LocalDate preferredDate,
+			DayOfWeek preferredDayOfWeek, LocalDate preferredStartDate, LocalDate preferredEndDate,
+			PreferredTimeRange preferredTimeRange, Boolean dateRequired, Boolean timeRequired,
+			LocalTime preferredStartTime, Boolean clearPreferredStartTime, LocalDate deadline,
+			TaskPriority priority, String description
+		) {
+			this(title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
+				preferredEndDate, preferredTimeRange, dateRequired, timeRequired, preferredStartTime,
+				clearPreferredStartTime, deadline, priority, description, null);
+		}
+
 		public Update(
 			String title,
 			TaskCategory category,

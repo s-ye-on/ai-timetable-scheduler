@@ -1,9 +1,14 @@
-import { TASK_STATUSES, RECOMMENDATION_STATUSES } from '@/features/tasks/task.types';
-import type { TaskRead, TaskReadClient, RecommendationRead } from '@/features/tasks/task.types';
+import { TASK_STATUSES, RECOMMENDATION_STATUSES, TASK_DAY_LABELS } from '@/features/tasks/task.types';
+import type { TaskDay, TaskRead, TaskReadClient, RecommendationRead } from '@/features/tasks/task.types';
 import { localDateTimeKey, validLocalDate, validLocalDateTime } from '@/features/tasks/task-time';
 
+function isTaskDay(day: unknown): day is TaskDay {
+  return typeof day === 'string' && Object.hasOwn(TASK_DAY_LABELS, day);
+}
+
 export function parseTask(body: unknown): TaskRead {
-  const task = body as TaskRead | null;
+  const task = body as (Omit<TaskRead, 'excludedDaysOfWeek'> & { excludedDaysOfWeek?: unknown }) | null;
+  const excludedDaysOfWeek = task?.excludedDaysOfWeek === undefined ? [] : task.excludedDaysOfWeek;
   if (!task || typeof task !== 'object' || !Number.isSafeInteger(task.id) || task.id <= 0 || typeof task.title !== 'string' || !task.title.trim()
     || !TASK_STATUSES.includes(task.status) || !Number.isInteger(task.durationMinutes) || task.durationMinutes <= 0
     || !['STUDY', 'ASSIGNMENT', 'APPOINTMENT', 'PERSONAL'].includes(task.category) || !['HIGH', 'NORMAL', 'LOW'].includes(task.priority)
@@ -11,10 +16,12 @@ export function parseTask(body: unknown): TaskRead {
     || [task.preferredDate, task.preferredStartDate, task.preferredEndDate, task.deadline].some((value) => value !== null && !validLocalDate(value))
     || [task.scheduledStartAt, task.scheduledEndAt].some((value) => value !== null && !validLocalDateTime(value))
     || task.description !== null && typeof task.description !== 'string'
-    || task.preferredDayOfWeek !== null && !['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].includes(task.preferredDayOfWeek)
+    || task.preferredDayOfWeek !== null && !isTaskDay(task.preferredDayOfWeek)
+    || !Array.isArray(excludedDaysOfWeek) || !excludedDaysOfWeek.every(isTaskDay)
+    || new Set(excludedDaysOfWeek).size !== excludedDaysOfWeek.length
     || task.preferredTimeRange !== null && !['ANYTIME', 'MORNING', 'LUNCH', 'AFTERNOON', 'EVENING'].includes(task.preferredTimeRange)
     || task.preferredStartTime !== null && !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?$/.test(task.preferredStartTime)) throw new Error('Invalid task response');
-  return task;
+  return { ...task, excludedDaysOfWeek };
 }
 export function parseHistory(body: unknown, taskId: number): RecommendationRead[] {
   if (!Array.isArray(body)) throw new Error('Invalid recommendation history');

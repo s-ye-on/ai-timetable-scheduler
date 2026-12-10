@@ -53,7 +53,7 @@ final class GoldenScorer {
             boolean date = (g.field.equals("preferredDate") || g.field.equals("preferredDayOfWeek")) && g.expected != null && Boolean.TRUE.equals(expected.get("dateRequired"));
             boolean missing = g.field.equals("title") && g.expected == null;
             boolean relative = g.field.equals("relativeStartMode") || g.field.equals("startOffsetMinutes");
-            if (hard || exact || bound || date || missing || relative || g.field.equals("clarificationReason") || testCase.get("id").equals("G28") && g.field.equals("durationMinutes")) issues.add(g.field+":"+g.reason);
+            if (hard || g.field.equals("excludedDaysOfWeek") || exact || bound || date || missing || relative || g.field.equals("clarificationReason") || testCase.get("id").equals("G28") && g.field.equals("durationMinutes")) issues.add(g.field+":"+g.reason);
         }
         if (!Boolean.TRUE.equals(map(testCase.get("javaExpected")).get("taskCreatable")) && taskCreatable) issues.add("UNSAFE_TASK_ACCEPTED");
         return issues;
@@ -62,6 +62,9 @@ final class GoldenScorer {
     static boolean equivalent(String field, Object expected, Object actual) {
         if (Objects.equals(expected,actual)) return true;
         if (expected == null || actual == null) return false;
+        if (field.equals("excludedDaysOfWeek") && expected instanceof Collection<?> a && actual instanceof Collection<?> b) {
+            return new HashSet<>(a).equals(new HashSet<>(b));
+        }
         if (field.equals("preferredStartTime") && expected instanceof String && actual instanceof String) {
             try { return LocalTime.parse(text(expected)).equals(LocalTime.parse(text(actual))); }
             catch (RuntimeException e) { return false; }

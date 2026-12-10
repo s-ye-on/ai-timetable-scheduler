@@ -25,6 +25,27 @@ describe('Task_조회_계약', () => {
     expect(await api.history(2)).toEqual([history]);
     expect(request.mock.calls).toEqual([['/tasks/2'], ['/tasks/2/recommendations?includeHistory=true']]);
   });
+  it('조회_응답의_제외_요일을_보존하고_레거시_누락은_빈_배열로_읽는다', async () => {
+    const { excludedDaysOfWeek: _excluded, ...legacy } = fixtureTask(2);
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ...legacy, excludedDaysOfWeek: ['SATURDAY', 'SUNDAY'] })
+      .mockResolvedValueOnce(legacy);
+    const api = new TaskReadApi({ authenticatedRequest: request });
+    expect((await api.read(2)).excludedDaysOfWeek).toEqual(['SATURDAY', 'SUNDAY']);
+    expect((await api.read(2)).excludedDaysOfWeek).toEqual([]);
+  });
+  it.each([
+    { 종류: '널', excludedDaysOfWeek: null },
+    { 종류: '문자열', excludedDaysOfWeek: 'SATURDAY' },
+    { 종류: '잘못된_요일', excludedDaysOfWeek: ['WEEKEND'] },
+    { 종류: '널_원소', excludedDaysOfWeek: ['SATURDAY', null] },
+    { 종류: '중복', excludedDaysOfWeek: ['SATURDAY', 'SATURDAY'] },
+  ])(
+    '잘못된_제외_요일을_제한_없음으로_처리하지_않는다_$종류', async ({ excludedDaysOfWeek }) => {
+      const request = vi.fn().mockResolvedValue({ ...fixtureTask(2), excludedDaysOfWeek });
+      await expect(new TaskReadApi({ authenticatedRequest: request }).read(2)).rejects.toThrow();
+    },
+  );
   it.each([null, {}, [{ ...fixtureTask(1), status: 'confirmed' }], [{ ...fixtureTask(1), preferredDate: '2026-02-30' }]])('잘못된_목록은_빈_목록으로_위장하지_않는다_%j', async (value) => {
     await expect(new TaskReadApi({ authenticatedRequest: vi.fn().mockResolvedValue(value) }).list()).rejects.toThrow();
   });

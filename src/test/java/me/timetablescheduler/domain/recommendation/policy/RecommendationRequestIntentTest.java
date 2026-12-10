@@ -41,6 +41,45 @@ class RecommendationRequestIntentTest {
             0, ScheduleDensity.BALANCED, DeadlineTiming.ASAP);
     }
     @Test
+    void 평일에_시간이_없어도_주말을_대안으로_추천하지_않는다() {
+        LocalDate friday = DATE.plusDays(4);
+        LocalDate saturday = friday.plusDays(1);
+        LocalDate sunday = friday.plusDays(2);
+        var excluded = Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
+        var unrestricted = Task.create(user, "영어 공부", TaskCategory.STUDY, 240, null, null, friday, sunday,
+            null, null, TaskPriority.NORMAL, null, false, false, null);
+        var constrained = Task.create(user, "영어 공부", TaskCategory.STUDY, 240, null, null, friday, sunday,
+            null, null, TaskPriority.NORMAL, null, false, false, null, excluded);
+        var preference = Preference.create(user, PreferredTimeRange.ANYTIME, LocalTime.of(9, 0),
+            LocalTime.of(13, 0), 0, ScheduleDensity.BALANCED, DeadlineTiming.BALANCED);
+        var busy = List.of(new BusyBlock(friday.atTime(9, 0), friday.atTime(13, 0)));
+        assertEquals(List.of(saturday.atTime(9, 0), sunday.atTime(9, 0)),
+            policy.generateCandidates(unrestricted, preference, List.of(), List.of(), busy, NOW)
+                .stream().map(CandidateSlot::startAt).toList());
+        assertTrue(policy.generateCandidates(constrained, preference, List.of(), List.of(), busy, NOW).isEmpty());
+    }
+
+    @Test
+    void 제외한_선호_요일은_후보에서_빠지고_다른_요일의_점수는_유지된다() {
+        LocalDate saturday = DATE.plusDays(5);
+        LocalDate monday = DATE.plusWeeks(1);
+        var unrestricted = 요청_Task_생성(saturday, null, null, null, null, false, false, null);
+        var constrained = Task.create(user, "의도 보존", TaskCategory.STUDY, 120, saturday, null, null, null,
+            null, null, TaskPriority.NORMAL, "테스트 요청", false, false, null,
+            Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        var preference = 하루_선호_설정_생성();
+        var unrestrictedCandidates = policy.generateCandidates(unrestricted, preference, List.of(), List.of(), List.of(), NOW);
+        assertTrue(unrestrictedCandidates.stream().anyMatch(candidate -> candidate.startAt().toLocalDate().equals(saturday)));
+        var constrainedCandidates = policy.generateCandidates(constrained, preference, List.of(), List.of(), List.of(), NOW);
+        assertEquals(monday, constrainedCandidates.getFirst().startAt().toLocalDate());
+        assertEquals(unrestrictedCandidates.stream()
+            .filter(candidate -> !Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY).contains(candidate.startAt().getDayOfWeek()))
+            .toList(), constrainedCandidates);
+        assertTrue(policy.explainOriginalConditionExclusion(constrained, preference, List.of(), List.of(),
+            List.of(), NOW, true).contains("요청하신 날짜의 요일은 제외 조건에 포함돼 있어요."));
+    }
+
+    @Test
     void 명시시각은_간격밖이어도_별도후보이며_같은_충돌검사를_거친다() {
         var task = 요청_Task_생성(DATE.plusDays(3), null, null, null, PreferredTimeRange.EVENING,
             false, false, LocalTime.of(19,10));

@@ -45,13 +45,14 @@ class OpenAiIntentPromptTest {
 
     @ParameterizedTest
     @MethodSource("대조_예시")
-    void 안정_프롬프트에_제목_지침만_추가한_실험본과_전송_내용이_일치한다(Fixture fixture) throws Exception {
+    void 제목과_요일_제외_지침을_반영한_프롬프트를_전달한다(Fixture fixture) throws Exception {
         server.expect(requestTo("https://openai.test/v1/responses"))
             .andExpect(request -> {
                 JsonNode body = mapper.readTree(((MockClientHttpRequest) request).getBodyAsString());
-                // main-prompt-ablation-2026-12-06의 title 구성, 기준일 2026-10-19의 promptSha256.
+                assertThat(body.path("instructions").asString()).contains("명시적으로 제외한 요일은 excludedDaysOfWeek에 추출하세요");
+                // 요일 제외 조건과 17필드 예시를 반영한 스냅샷. 기준일 2026-10-19.
                 assertThat(프롬프트_해시(body.path("instructions").asString()))
-                    .isEqualTo("babb143baec44a0a6196673e688fa0b752bcad1db15860cfe187f05f9f366ad0");
+                    .isEqualTo("6c617a17b763e8e42302170d930cd3a1113786301584d2f59e52b32445e022fb");
             })
             .andRespond(withSuccess(응답_감싸기(mapper.writeValueAsString(fixture.response())), MediaType.APPLICATION_JSON));
         처리_검증(fixture);
@@ -107,7 +108,9 @@ class OpenAiIntentPromptTest {
                     "category는 허용하는 활동의 목록이 아니라", "<category_examples>", "</category_examples>",
                     "PERSONAL은 영화 감상·운동·취미 독서·휴식", "요청의 주된 목적에 따라 분류",
                     "함께하는 사람보다 과제 수행이라는 목적을 우선", "활동 자체가 없는 경우와 구분");
-                assertThat(body.at("/text/format/schema/required").size()).isEqualTo(16);
+                var required = body.at("/text/format/schema/required");
+                assertThat(required.size()).isEqualTo(17);
+                assertThat(required.toString()).contains("\"excludedDaysOfWeek\"");
                 assertThat(body.path("input").asString()).isEqualTo(input);
             })
             .andRespond(withSuccess(응답_감싸기(mapper.writeValueAsString(expected)), MediaType.APPLICATION_JSON));
@@ -243,7 +246,7 @@ class OpenAiIntentPromptTest {
         "한 시간 뒤부터 가능한 공부 시간 추천해 줘|NOT_BEFORE|NULL|UNSUPPORTED_LLM_RELATIVE_START_RANGE",
         "한 시간 뒤부터 가능한 시간 추천해 줘|NOT_BEFORE|NULL|MISSING_LLM_TITLE"
     })
-    void 상대_시작_예시는_실제_16필드_요청과_Java_정책에_연결된다(String input,
+    void 상대_시작_예시는_필수_스키마_키와_서버_정책에_연결된다(String input,
         me.timetablescheduler.domain.llm.dto.RelativeStartMode mode, Integer duration, String errorCode) {
         String clarification = "MISSING_LLM_TITLE".equals(errorCode) ? MISSING_TITLE
             : errorCode != null ? "최소 시작 시각 조건은 지원하지 않아요. 원하는 시작 시각을 지정해 주세요." : null;
@@ -260,7 +263,10 @@ class OpenAiIntentPromptTest {
                 assertThat(end).isGreaterThan(start);
                 JsonNode output = 예시_선택(mapper.readTree(instructions.substring(start, end)), input);
                 assertThat(mapper.treeToValue(output, ParsedTaskResponse.class)).isEqualTo(expected);
-                assertThat(output.size()).isEqualTo(16);
+                assertThat(output.propertyNames()).containsExactlyInAnyOrderElementsOf(
+                    List.of("title", "category", "durationMinutes", "preferredDate", "preferredDayOfWeek", "preferredDateRange",
+                        "preferredTimeRange", "deadline", "priority", "description", "dateRequired", "timeRequired",
+                        "preferredStartTime", "clarificationReason", "relativeStartMode", "startOffsetMinutes", "excludedDaysOfWeek"));
                 assertThat(body.at("/text/format/schema/required").toString()).contains("relativeStartMode", "startOffsetMinutes");
                 assertThat(body.at("/text/format/schema/properties/relativeStartMode/anyOf/0/enum").toString()).contains("EXACT", "NOT_BEFORE");
                 assertThat(body.at("/text/format/schema/properties").has("secondsRequired")).isFalse();

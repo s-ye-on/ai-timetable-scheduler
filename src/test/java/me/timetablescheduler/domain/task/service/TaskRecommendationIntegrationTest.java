@@ -8,9 +8,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import me.timetablescheduler.domain.calendar.CalendarService;
@@ -101,6 +104,73 @@ class TaskRecommendationIntegrationTest {
 		assertThat(stored.getDurationMinutes()).isEqualTo(60);
 		assertThat(stored.getPreferredDate()).isEqualTo(DATE);
 		상태_검증(proposed, RecommendationStatus.PROPOSED);
+	}
+
+	@Test
+	void 제외_요일을_수정하면_후보가_만료되고_생략은_유지하며_빈_배열은_해제한다() {
+		var proposed = 후보_생성(task, RecommendationStatus.PROPOSED);
+		var weekend = Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
+
+		assertThat(taskService.update(task.getId(), 제외_요일_수정(weekend, DATE, false), user.getId())
+			.excludedDaysOfWeek()).isEqualTo(weekend);
+		상태_검증(proposed, RecommendationStatus.EXPIRED);
+		assertThat(taskService.read(task.getId(), user.getId()).excludedDaysOfWeek()).isEqualTo(weekend);
+		assertThat(taskService.update(task.getId(), 제외_요일_수정(null, DATE, false), user.getId())
+			.excludedDaysOfWeek()).isEqualTo(weekend);
+		assertThat(taskService.update(task.getId(), 제외_요일_수정(Set.of(), DATE, false), user.getId())
+			.excludedDaysOfWeek()).isEmpty();
+		assertThat(taskService.read(task.getId(), user.getId()).excludedDaysOfWeek()).isEmpty();
+	}
+
+	@Test
+	void 필수_날짜를_제외하는_수정은_할_일과_기존_후보를_보존한다() {
+		var proposed = 후보_생성(task, RecommendationStatus.PROPOSED);
+		assertThatThrownBy(() -> taskService.update(task.getId(),
+			제외_요일_수정(Set.of(DATE.getDayOfWeek()), DATE, true), user.getId()))
+			.isInstanceOfSatisfying(ApiException.class,
+				error -> assertThat(error.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_TASK));
+		var saved = taskService.read(task.getId(), user.getId());
+		assertThat(saved.excludedDaysOfWeek()).isEmpty();
+		assertThat(saved.preferredDate()).isEqualTo(DATE);
+		상태_검증(proposed, RecommendationStatus.PROPOSED);
+	}
+
+	@Test
+	void 모든_요일을_제외하는_수정은_저장하지_않는다() {
+		assertThatThrownBy(() -> taskService.update(task.getId(),
+			제외_요일_수정(EnumSet.allOf(DayOfWeek.class), null, false), user.getId()))
+			.isInstanceOfSatisfying(ApiException.class,
+				error -> assertThat(error.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_TASK));
+		assertThat(taskService.read(task.getId(), user.getId()).excludedDaysOfWeek()).isEmpty();
+	}
+
+	@Test
+	void 마감으로_좁힌_허용_기간에_제외_요일만_있으면_수정을_거절한다() {
+		LocalDate saturday = DATE.minusDays(1);
+		var update = new TaskRequest.Update("과제", TaskCategory.ASSIGNMENT, 60,
+			null, null, saturday, DATE.plusDays(1), null, false, false,
+			null, false, DATE, TaskPriority.NORMAL, "주말 빼고 과제",
+			Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+		assertThatThrownBy(() -> taskService.update(task.getId(), update, user.getId()))
+			.isInstanceOfSatisfying(ApiException.class,
+				error -> assertThat(error.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_TASK));
+		assertThat(taskService.read(task.getId(), user.getId()).preferredDate()).isEqualTo(DATE);
+	}
+
+	@Test
+	void 제외_요일이_저장된_할_일을_삭제할_때_다른_할_일은_유지한다() {
+		var otherTask = Task_생성(user);
+		taskService.update(task.getId(), 제외_요일_수정(Set.of(DayOfWeek.SATURDAY), DATE, false), user.getId());
+		taskService.delete(task.getId(), user.getId());
+
+		assertThat(tasks.existsById(task.getId())).isFalse();
+		assertThat(tasks.existsById(otherTask.getId())).isTrue();
+	}
+
+	private TaskRequest.Update 제외_요일_수정(Set<DayOfWeek> excluded, LocalDate date, boolean required) {
+		return new TaskRequest.Update("과제", TaskCategory.ASSIGNMENT, 60, date,
+			null, null, null, null, required, false, null, false,
+			null, TaskPriority.NORMAL, "변경 조건", excluded);
 	}
 
 	@Test

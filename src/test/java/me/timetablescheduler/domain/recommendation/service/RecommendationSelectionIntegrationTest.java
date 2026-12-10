@@ -10,12 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -93,6 +96,24 @@ class RecommendationSelectionIntegrationTest {
 		when(google.getBusyBlocks(anyString(), anyString(), any(), any())).thenReturn(List.of());
 		when(google.createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any()))
 			.thenAnswer(invocation -> invocation.getArgument(2));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void 토요일_후보는_해당_요일이_제외된_경우에만_확정을_차단한다(boolean excludesWeekend) {
+		LocalDateTime saturday = DATE.with(TemporalAdjusters.next(DayOfWeek.SATURDAY)).atTime(10, 0);
+		Set<DayOfWeek> excluded = excludesWeekend ? Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY) : Set.of();
+		var constrained = tasks.save(Task.create(user, "영어 공부", TaskCategory.STUDY, 60,
+			null, null, null, null, null, null, TaskPriority.NORMAL, "영어 공부", false, false, null, excluded));
+		var candidate = 후보_생성(constrained, saturday);
+
+		if (excludesWeekend) {
+			선택_불가_검증(candidate);
+		} else {
+			assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+			assertThat(tasks.findById(constrained.getId()).orElseThrow().getScheduledStartAt()).isEqualTo(saturday);
+			verify(google, times(1)).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+		}
 	}
 
 	@Test

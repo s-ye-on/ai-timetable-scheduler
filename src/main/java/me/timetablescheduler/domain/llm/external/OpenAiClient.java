@@ -1,5 +1,6 @@
 package me.timetablescheduler.domain.llm.external;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static java.util.Map.entry;
@@ -28,6 +30,7 @@ public class OpenAiClient {
 	private static final String DEFAULT_BASE_URL = "https://api.openai.com/v1";
 	private static final String RESPONSES_PATH = "/responses";
 	private static final String SEOUL_ZONE_ID = "Asia/Seoul";
+	private static final List<String> WEEKDAYS = List.of(DayOfWeek.values()).stream().map(DayOfWeek::name).toList();
 
 	private final OpenAiProperties properties;
 	private final ObjectMapper objectMapper;
@@ -71,7 +74,9 @@ public class OpenAiClient {
 				.body(String.class);
 
 			String outputText = extractOutputText(responseBody);
-			return objectMapper.readValue(outputText, ParsedTaskResponse.class);
+			JsonNode parsed = objectMapper.readTree(outputText);
+			validateExcludedDays(parsed.path("excludedDaysOfWeek"));
+			return objectMapper.treeToValue(parsed, ParsedTaskResponse.class);
 		} catch (LlmException exception) {
 			throw exception;
 		} catch (RestClientException exception) {
@@ -83,6 +88,17 @@ public class OpenAiClient {
 				exception.getClass().getSimpleName()
 			);
 			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+	}
+
+	private void validateExcludedDays(JsonNode days) {
+		if (!days.isArray()) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+		for (JsonNode day : days) {
+			if (!day.isString() || !WEEKDAYS.contains(day.asString())) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			}
 		}
 	}
 
@@ -115,6 +131,9 @@ public class OpenAiClient {
 			- "11월 4일 오후에만"의 '만'은 오후에만 적용됩니다. dateRequired=false, timeRequired=true이며, "11월 4일에만 오후에"는 반대로 true/false입니다.
 			- 초 단위 시작 시각은 일반·필수 요청 모두 미지원입니다. 초를 절삭하거나 자동 변환하지 말고 clarificationReason="초 단위 시작 시간은 지원하지 않아요. 분 단위로 입력해 주세요."로 안내하세요.
 			- "월/화 중 하루" 같은 복수 요일 선택은 미지원입니다. 연속 기간으로 바꾸지 말고 확인을 요청하세요.
+			- 명시적으로 제외한 요일은 excludedDaysOfWeek에 추출하세요. "주말 빼고"는 SATURDAY와 SUNDAY, "평일 제외"는 MONDAY부터 FRIDAY, "수요일은 빼줘"는 WEDNESDAY입니다. 제외는 항상 지키는 조건이며 dateRequired 또는 선호 날짜·요일을 추가할 근거가 아닙니다.
+			- "화요일을 제외하고 이번 주에 공부"에서 화요일은 excludedDaysOfWeek에만 넣고 이번 주는 허용 기간으로 보존하세요. "이번 주말만 빼고"처럼 적용 범위가 특정 날짜에만 한정되는 제외 요청은 모든 주말 제외로 바꾸지 말고 clarificationReason으로 확인하세요.
+			- 활동명이나 인용 제목의 "주말", "평일", "빼고"는 일정 제외와 구분하세요. 단일 일정인지 반복·분배 요청인지 실제로 모호하면 clarificationReason으로 확인하며, "씩" 자체만으로 반복을 확정하지 마세요.
 			- "한 시간 뒤에 공부할래", "한 시간 뒤부터 공부할래"처럼 활동을 시작하려는 요청은 relativeStartMode=EXACT, startOffsetMinutes=60입니다. '부터'라는 단어만으로 최소 시작 조건이라고 판단하지 마세요.
 			- "한 시간 뒤부터 가능한 공부 시간 추천해 줘", "한 시간 뒤부터는 시간이 가능해"처럼 가용 시간의 하한을 뜻하면 relativeStartMode=NOT_BEFORE입니다. 현재 미지원이므로 clarificationReason으로 안내하고 EXACT로 바꾸지 마세요.
 			- 상대 간격과 활동 소요 시간은 별개입니다. "한 시간 뒤에 공부 2시간"은 startOffsetMinutes=60, durationMinutes=120입니다. "한 시간 반 뒤에"의 간격은 90분입니다.
@@ -141,7 +160,7 @@ public class OpenAiClient {
 			- "목요일 7시"처럼 오전·오후가 없는 1~12시는 확인이 필요합니다. "19시 10분"은 19:10을 그대로 보존하세요.
 			- 오전·오후 확인과 필수 여부 판단도 별개입니다. "7시에 공부하고 싶어"는 timeRequired=false, "7시에만 공부할 수 있어"는 true이지만 둘 다 오전·오후를 확인하고 preferredStartTime은 null로 두세요.
 			- 정확 시각의 시간대 자동 추론은 Java가 수행합니다. 명시된 시간대가 없으면 preferredTimeRange는 null로 두어도 됩니다.
-			- 알 수 없는 값은 null로 설정하세요.
+			- 알 수 없는 값은 null로 설정하세요. excludedDaysOfWeek는 제외한 요일을 추출할 수 없을 때 빈 배열입니다.
 			- 응답은 반드시 제공된 JSON Schema에 맞춰야 합니다.
 
 			필드 규칙:
@@ -149,6 +168,7 @@ public class OpenAiClient {
 			- category: 위의 주된 목적 기준으로 STUDY, ASSIGNMENT, APPOINTMENT, PERSONAL 중 하나를 선택하세요. 명확한 개인 활동의 세부 분류가 애매하다는 이유만으로 null을 반환하지 마세요. 활동이 없거나 서로 다른 활동의 선택이 미정이면 null로 두고 확인하세요.
 			- durationMinutes: 30분 단위의 양수입니다. 사용자가 말하지 않았으면 null입니다.
 			- preferredDate: 특정 날짜가 하나 있으면 yyyy-MM-dd 형식으로 설정하고, 아니면 null입니다.
+			- excludedDaysOfWeek: 제외할 요일 enum의 배열입니다. 명시한 제외 요일만 중복 없이 반환하고, 없으면 []입니다.
 			- preferredDayOfWeek: MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY 중 하나입니다. 없으면 null입니다.
 			- preferredDateRange: 기간 조건이 있으면 startDate/endDate를 yyyy-MM-dd 형식으로 설정하고, 아니면 null입니다.
 			- preferredDate와 preferredDayOfWeek는 함께 설정하지 마세요. preferredDateRange는 날짜 또는 요일 선호와 함께 설정할 수 있습니다.
@@ -165,7 +185,7 @@ public class OpenAiClient {
 			- priority: LOW, NORMAL, HIGH 중 하나입니다. 불명확하면 null입니다.
 			- description: 사용자의 원문 메시지를 그대로 넣으세요.
 
-			분류 대조 예시: 아래 화살표는 category 판단만 설명합니다. 실제 응답은 기존 16필드 JSON 객체 하나이며 날짜·시간·소요 시간 등 원문의 조건을 별도로 보존하세요.
+			분류 대조 예시: 아래 화살표는 category 판단만 설명합니다. 실제 응답은 17필드 JSON 객체 하나이며 날짜·시간·소요 시간 등 원문의 조건을 별도로 보존하세요.
 			<category_examples>
 			- "주말에 혼자 영화 한 편 보기" → PERSONAL
 			- "영화 수업 내용을 복습하려고 장면 분석하기" → STUDY
@@ -189,7 +209,7 @@ public class OpenAiClient {
 			      "preferredDate": null, "preferredDayOfWeek": "WEDNESDAY", "preferredDateRange": null,
 			      "preferredTimeRange": "EVENING", "deadline": null, "priority": null,
 			      "description": "수요일 저녁 8시에 운동 1시간 하고 싶어",
-			      "dateRequired": false, "timeRequired": false, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "dateRequired": false, "timeRequired": false, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -199,7 +219,7 @@ public class OpenAiClient {
 			      "preferredDate": null, "preferredDayOfWeek": "WEDNESDAY", "preferredDateRange": null,
 			      "preferredTimeRange": "EVENING", "deadline": null, "priority": null,
 			      "description": "수요일 저녁 8시에만 운동 1시간 할 수 있어",
-			      "dateRequired": false, "timeRequired": true, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "dateRequired": false, "timeRequired": true, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -209,7 +229,7 @@ public class OpenAiClient {
 			      "preferredDate": null, "preferredDayOfWeek": "WEDNESDAY", "preferredDateRange": null,
 			      "preferredTimeRange": "EVENING", "deadline": null, "priority": null,
 			      "description": "수요일에만 저녁 8시에 운동 1시간 하고 싶어",
-			      "dateRequired": true, "timeRequired": false, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "dateRequired": true, "timeRequired": false, "preferredStartTime": "20:00", "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -219,7 +239,7 @@ public class OpenAiClient {
 			      "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null,
 			      "preferredTimeRange": null, "deadline": null, "priority": null,
 			      "description": "공부 한 시간 할래",
-			      "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -229,7 +249,7 @@ public class OpenAiClient {
 			      "preferredDate": null, "preferredDayOfWeek": null, "preferredDateRange": null,
 			      "preferredTimeRange": null, "deadline": null, "priority": null,
 			      "description": "과제 한 시간 할래",
-			      "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "dateRequired": false, "timeRequired": false, "preferredStartTime": null, "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -240,7 +260,7 @@ public class OpenAiClient {
 			      "preferredTimeRange": "EVENING", "deadline": null, "priority": null,
 			      "description": "반드시 수요일 저녁 8시에만 가능해",
 			      "dateRequired": true, "timeRequired": true, "preferredStartTime": "20:00",
-			      "clarificationReason": "어떤 일정을 계획하고 계신가요? 일정 이름을 포함하여 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": "어떤 일정을 계획하고 계신가요? 일정 이름을 포함하여 알려주세요.", "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  }
 			]
@@ -264,7 +284,7 @@ public class OpenAiClient {
 			      "dateRequired": false,
 			      "timeRequired": false,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -286,7 +306,7 @@ public class OpenAiClient {
 			      "dateRequired": false,
 			      "timeRequired": false,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -305,7 +325,7 @@ public class OpenAiClient {
 			      "dateRequired": false,
 			      "timeRequired": true,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -324,7 +344,7 @@ public class OpenAiClient {
 			      "dateRequired": true,
 			      "timeRequired": false,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -346,7 +366,7 @@ public class OpenAiClient {
 			      "dateRequired": false,
 			      "timeRequired": false,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -368,7 +388,7 @@ public class OpenAiClient {
 			      "dateRequired": false,
 			      "timeRequired": false,
 			      "preferredStartTime": null,
-			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null
+			      "clarificationReason": null, "relativeStartMode": null, "startOffsetMinutes": null, "excludedDaysOfWeek": []
 			    }
 			  }
 			]
@@ -393,7 +413,7 @@ public class OpenAiClient {
 			      "preferredStartTime": null,
 			      "clarificationReason": null,
 			      "relativeStartMode": "EXACT",
-			      "startOffsetMinutes": 60
+			      "startOffsetMinutes": 60, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -414,7 +434,7 @@ public class OpenAiClient {
 			      "preferredStartTime": null,
 			      "clarificationReason": null,
 			      "relativeStartMode": "EXACT",
-			      "startOffsetMinutes": 60
+			      "startOffsetMinutes": 60, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -435,7 +455,7 @@ public class OpenAiClient {
 			      "preferredStartTime": null,
 			      "clarificationReason": "최소 시작 시각 조건은 지원하지 않아요. 원하는 시작 시각을 지정해 주세요.",
 			      "relativeStartMode": "NOT_BEFORE",
-			      "startOffsetMinutes": 60
+			      "startOffsetMinutes": 60, "excludedDaysOfWeek": []
 			    }
 			  },
 			  {
@@ -456,7 +476,7 @@ public class OpenAiClient {
 			      "preferredStartTime": null,
 			      "clarificationReason": "어떤 일정을 계획하고 계신가요? 일정 이름을 포함하여 알려주세요.",
 			      "relativeStartMode": "NOT_BEFORE",
-			      "startOffsetMinutes": 60
+			      "startOffsetMinutes": 60, "excludedDaysOfWeek": []
 			    }
 			  }
 			]
@@ -499,6 +519,8 @@ public class OpenAiClient {
 		properties.put("deadline", nullableString());
 		properties.put("priority", nullableEnum("LOW", "NORMAL", "HIGH"));
 		properties.put("description", nullableString());
+		properties.put("excludedDaysOfWeek", Map.of(
+			"type", "array", "items", Map.of("type", "string", "enum", WEEKDAYS)));
 
 		return Map.ofEntries(
 			entry("type", "object"),
@@ -519,7 +541,8 @@ public class OpenAiClient {
 				"startOffsetMinutes",
 				"deadline",
 				"priority",
-				"description"
+				"description",
+				"excludedDaysOfWeek"
 			)),
 			entry("properties", properties)
 		);

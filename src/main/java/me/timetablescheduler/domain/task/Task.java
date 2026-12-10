@@ -1,6 +1,8 @@
 package me.timetablescheduler.domain.task;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -17,17 +19,22 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
 
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
+import me.timetablescheduler.domain.task.type.ExcludedWeekdays;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.domain.task.type.TaskStatus;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.TaskException;
+import org.hibernate.annotations.BatchSize;
 
 @Entity
 @Getter
@@ -57,6 +64,17 @@ public class Task {
 	@Enumerated(EnumType.STRING)
 	@Column(length = 10)
 	private DayOfWeek preferredDayOfWeek;
+
+	@ElementCollection
+	@CollectionTable(name = "task_excluded_day", joinColumns = @JoinColumn(name = "task_id"))
+	@Enumerated(EnumType.STRING)
+	@Column(name = "day_of_week", nullable = false, length = 10)
+	@BatchSize(size = 32)
+	private Set<DayOfWeek> excludedDaysOfWeek = new HashSet<>();
+
+	public Set<DayOfWeek> getExcludedDaysOfWeek() {
+		return Set.copyOf(excludedDaysOfWeek);
+	}
 
 	private LocalDate preferredStartDate;
 
@@ -115,7 +133,8 @@ public class Task {
 		String description,
 		Boolean dateRequired,
 		Boolean timeRequired,
-		LocalTime preferredStartTime
+		LocalTime preferredStartTime,
+		Set<DayOfWeek> excludedDaysOfWeek
 	) {
 		validateRequiredFields(user, title, category, durationMinutes, priority);
 		validateDuration(durationMinutes);
@@ -130,6 +149,8 @@ public class Task {
 		);
 
 		validateIntentBounds(preferredDate, preferredDayOfWeek, preferredStartDate, preferredEndDate, deadline, dateRequired);
+		applyExcludedWeekdays(excludedDaysOfWeek, preferredDate, preferredDayOfWeek, preferredStartDate,
+			preferredEndDate, deadline, dateRequired);
 
 		this.user = user;
 		this.title = title;
@@ -201,6 +222,29 @@ public class Task {
 		Boolean timeRequired,
 		LocalTime preferredStartTime
 	) {
+		return create(user, title, category, durationMinutes, preferredDate, preferredDayOfWeek,
+			preferredStartDate, preferredEndDate, preferredTimeRange, deadline, priority, description,
+			dateRequired, timeRequired, preferredStartTime, Set.of());
+	}
+
+	public static Task create(
+		User user,
+		String title,
+		TaskCategory category,
+		Integer durationMinutes,
+		LocalDate preferredDate,
+		DayOfWeek preferredDayOfWeek,
+		LocalDate preferredStartDate,
+		LocalDate preferredEndDate,
+		PreferredTimeRange preferredTimeRange,
+		LocalDate deadline,
+		TaskPriority priority,
+		String description,
+		Boolean dateRequired,
+		Boolean timeRequired,
+		LocalTime preferredStartTime,
+		Set<DayOfWeek> excludedDaysOfWeek
+	) {
 		return new Task(
 			user,
 			title,
@@ -216,7 +260,8 @@ public class Task {
 			description,
 			dateRequired,
 			timeRequired,
-			preferredStartTime
+			preferredStartTime,
+			excludedDaysOfWeek
 		);
 	}
 
@@ -267,6 +312,28 @@ public class Task {
 		Boolean timeRequired,
 		LocalTime preferredStartTime
 	) {
+		updateDetails(title, category, durationMinutes, preferredDate, preferredDayOfWeek,
+			preferredStartDate, preferredEndDate, preferredTimeRange, deadline, priority, description,
+			dateRequired, timeRequired, preferredStartTime, getExcludedDaysOfWeek());
+	}
+
+	public void updateDetails(
+		String title,
+		TaskCategory category,
+		Integer durationMinutes,
+		LocalDate preferredDate,
+		DayOfWeek preferredDayOfWeek,
+		LocalDate preferredStartDate,
+		LocalDate preferredEndDate,
+		PreferredTimeRange preferredTimeRange,
+		LocalDate deadline,
+		TaskPriority priority,
+		String description,
+		Boolean dateRequired,
+		Boolean timeRequired,
+		LocalTime preferredStartTime,
+		Set<DayOfWeek> excludedDaysOfWeek
+	) {
 		validateStatus(TaskStatus.UNSCHEDULED);
 		validateRequiredFields(this.user, title, category, durationMinutes, priority);
 		validateDuration(durationMinutes);
@@ -281,6 +348,8 @@ public class Task {
 		);
 
 		validateIntentBounds(preferredDate, preferredDayOfWeek, preferredStartDate, preferredEndDate, deadline, dateRequired);
+		applyExcludedWeekdays(excludedDaysOfWeek, preferredDate, preferredDayOfWeek, preferredStartDate,
+			preferredEndDate, deadline, dateRequired);
 
 		this.title = title;
 		this.category = category;
@@ -430,12 +499,25 @@ public class Task {
 		}
 	}
 
+	private void applyExcludedWeekdays(Set<DayOfWeek> excludedDaysOfWeek, LocalDate preferredDate,
+		DayOfWeek preferredDayOfWeek, LocalDate preferredStartDate, LocalDate preferredEndDate,
+		LocalDate deadline, Boolean dateRequired) {
+		if (excludedDaysOfWeek == null || excludedDaysOfWeek.stream().anyMatch(Objects::isNull)
+			|| ExcludedWeekdays.conflicts(excludedDaysOfWeek, preferredDate, preferredDayOfWeek,
+				preferredStartDate, preferredEndDate, deadline, dateRequired)) {
+			throw new TaskException(ExceptionCode.INVALID_TASK);
+		}
+		this.excludedDaysOfWeek.clear();
+		this.excludedDaysOfWeek.addAll(excludedDaysOfWeek);
+	}
+
 	private void validateScheduleTime(LocalDateTime scheduledStartAt, LocalDateTime scheduledEndAt) {
 		if (scheduledStartAt == null || scheduledEndAt == null || !scheduledStartAt.isBefore(scheduledEndAt)) {
 			throw new TaskException(ExceptionCode.INVALID_TASK_SCHEDULE_TIME);
 		}
 
-		if (Duration.between(scheduledStartAt, scheduledEndAt).toMinutes() != durationMinutes) {
+		if (excludedDaysOfWeek.contains(scheduledStartAt.getDayOfWeek())
+			|| Duration.between(scheduledStartAt, scheduledEndAt).toMinutes() != durationMinutes) {
 			throw new TaskException(ExceptionCode.INVALID_TASK_SCHEDULE_TIME);
 		}
 	}

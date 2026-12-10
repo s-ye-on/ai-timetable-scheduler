@@ -19,9 +19,12 @@ final class LlmTemporalNormalizer {
     private static final Pattern WEEKDAY = Pattern.compile("[월화수목금토일]요일");
     private static final Pattern WEEK = Pattern.compile("(이번|다음)\\s*주");
     private static final Pattern WEEK_RANGE = Pattern.compile("(?:이번|다음)\\s*주\\s*(?:안에|안|내에|내|이내|동안|까지|만)");
+    private static final Pattern IN_WEEK = Pattern.compile("(?:이번|다음)\\s*주에");
     private static final Pattern ABSOLUTE_DATE = Pattern.compile("\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일");
     private static final Pattern DATE_PERIOD = Pattern.compile("(?:이번|다음)\\s*주\\s*(?:안에|내에|이내|동안|까지|만)"
         + "|(?:요일|\\d{1,2}\\s*일)\\s*(?:부터|까지)|허용\\s*기간|날짜\\s*(?:범위|기간)");
+    private static final Pattern OTHER_DATE_PERIOD = Pattern.compile(
+        "(?:이번|다음)\\s*달|(?:\\d{1,2}\\s*월|\\d+\\s*일)\\s*(?:동안|이내|안|내|중|까지)");
     private static final Pattern NIGHT_ONE = Pattern.compile("오늘\\s*밤\\s*(?:(?:반드시|꼭|무조건)\\s*)?(?:한|1)\\s*시(?!간)");
     private static final Pattern RECURRENCE = Pattern.compile("매\\s*(?:주|일|월|년)|격주|반복\\s*(?:일정|해|하|등록|설정)");
     private static final Map<String, DayOfWeek> DAYS = Map.of(
@@ -47,13 +50,19 @@ final class LlmTemporalNormalizer {
         Matcher weekMatcher = WEEK.matcher(source);
         String week = weekMatcher.find() ? weekMatcher.group(1) : null;
         if (weekMatcher.find()) throw clarification();
-        boolean weekRange = WEEK_RANGE.matcher(source).find();
+        boolean weekWithExclusions = !raw.excludedDaysOfWeek().isEmpty() && sourceDay == null
+            && IN_WEEK.matcher(source).find();
+        boolean weekRange = WEEK_RANGE.matcher(source).find() || weekWithExclusions;
         boolean absolute = hasRequestedAbsoluteDate(source);
 
         if (weekRange) {
             LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
             if ("다음".equals(week)) monday = monday.plusWeeks(1);
             DateRange calendarWeek = new DateRange(monday, monday.plusDays(6));
+            if (weekWithExclusions && range != null && !range.equals(calendarWeek)
+                && !DATE_PERIOD.matcher(source).find()) {
+                throw clarification();
+            }
             // 별도 기간이 추출됐다면 교집합만 허용한다. 명시된 허용 기간을 넓히지 않는다.
             range = intersect(range, calendarWeek);
         }
@@ -99,6 +108,10 @@ final class LlmTemporalNormalizer {
             if (expression != null) {
                 date = today.plusDays(expression.equals("내일") ? 1 : expression.equals("모레") ? 2 : 0);
                 day = null;
+            } else if (!raw.excludedDaysOfWeek().isEmpty()) {
+                // 제외 표현을 가린 뒤 별도의 날짜 조건이 없으면 모델이 만든 날짜나 기간은 수용하지 않는다.
+                boolean explicitPeriod = weekRange || DATE_PERIOD.matcher(source).find() || OTHER_DATE_PERIOD.matcher(source).find();
+                if (date != null || day != null || (range != null && !explicitPeriod)) throw clarification();
             }
         } else if (sourceDay != null && date != null && date.getDayOfWeek() != sourceDay) {
             throw clarification();
@@ -107,7 +120,8 @@ final class LlmTemporalNormalizer {
         validateBounds(raw, date, range);
         return new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(), date, day, range,
             band, raw.deadline(), raw.priority(), raw.description(), raw.dateRequired(), raw.timeRequired(),
-            raw.preferredStartTime(), raw.clarificationReason());
+            raw.preferredStartTime(), raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes(),
+            raw.excludedDaysOfWeek());
     }
 
     private ParsedTaskResponse normalizeRelativeStart(ParsedTaskResponse raw, String source, LocalDateTime requestedAt) {
@@ -129,7 +143,7 @@ final class LlmTemporalNormalizer {
         ParsedTaskResponse constraints = normalize(new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(),
             raw.preferredDate(), raw.preferredDayOfWeek(), raw.preferredDateRange(), raw.preferredTimeRange(),
             raw.deadline(), raw.priority(), raw.description(), raw.dateRequired(), raw.timeRequired(), null,
-            raw.clarificationReason()), source, requestedAt);
+            raw.clarificationReason(), null, null, raw.excludedDaysOfWeek()), source, requestedAt);
         if ((constraints.preferredDate() != null && !constraints.preferredDate().equals(target.toLocalDate()))
             || (constraints.preferredDayOfWeek() != null && constraints.preferredDayOfWeek() != target.getDayOfWeek())) {
             throw clarification();
@@ -137,12 +151,12 @@ final class LlmTemporalNormalizer {
         ParsedTaskResponse fixed = new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(),
             target.toLocalDate(), null, constraints.preferredDateRange(), constraints.preferredTimeRange(),
             raw.deadline(), raw.priority(), raw.description(), true, true, target.toLocalTime(),
-            raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes());
+            raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes(), raw.excludedDaysOfWeek());
         validateBounds(fixed, fixed.preferredDate(), fixed.preferredDateRange());
         return new ParsedTaskResponse(fixed.title(), fixed.category(), fixed.durationMinutes(), fixed.preferredDate(),
             null, fixed.preferredDateRange(), normalizeTimeRange(fixed, source), fixed.deadline(), fixed.priority(),
             fixed.description(), true, true, fixed.preferredStartTime(), fixed.clarificationReason(),
-            fixed.relativeStartMode(), fixed.startOffsetMinutes());
+            fixed.relativeStartMode(), fixed.startOffsetMinutes(), fixed.excludedDaysOfWeek());
     }
 
     private DayOfWeek requestedWeekday(String source) {

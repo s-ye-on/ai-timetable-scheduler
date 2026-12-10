@@ -4,6 +4,7 @@ import { createSettingsFixture, fixtureJson } from '@/test/settings-api-fixture'
 export function fixtureTask(id: number, status: TaskRead['status'] = 'UNSCHEDULED', title = `할 일 ${id}`): TaskRead {
   return { id, title, status, category: 'STUDY', durationMinutes: 60, priority: 'NORMAL', description: null,
     preferredDate: null, preferredDayOfWeek: null, preferredStartDate: null, preferredEndDate: null, preferredTimeRange: null,
+    excludedDaysOfWeek: [],
     deadline: null, dateRequired: null, timeRequired: null, preferredStartTime: null,
     scheduledStartAt: status === 'SCHEDULED' ? '2026-10-26T19:00:00' : null, scheduledEndAt: status === 'SCHEDULED' ? '2026-10-26T20:00:00' : null };
 }

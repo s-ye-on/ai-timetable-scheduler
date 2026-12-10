@@ -3,11 +3,13 @@ package me.timetablescheduler.domain.llm.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.*;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import me.timetablescheduler.auth.jwt.JwtTokenService;
 import me.timetablescheduler.domain.calendar.CalendarService;
@@ -26,6 +28,7 @@ import me.timetablescheduler.domain.task.type.TaskStatus;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -158,7 +161,84 @@ class LlmNaturalLanguageIntegrationTest {
     }
 
     @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+        "true,NULL,201,OK", "false,NULL,400,LLM_CLARIFICATION_REQUIRED",
+        "true,19:00,400,INVALID_LLM_PARSE_RESULT"
+    })
+    void 정상_필수시간대는_저장하고_필수누락과_시간대모순은_저장하지_않는다(
+        boolean timeRequired, LocalTime time, int status, String errorCode) throws Exception {
+        String source = "오후에만 공부 1시간";
+        var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, null, null, null,
+            PreferredTimeRange.AFTERNOON, null, null, source, false, timeRequired, time, null);
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+            .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))));
+        result.andExpect(status().is(status));
+        var saved = tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        if (status == 201) {
+            result.andExpect(jsonPath("$.timeRequired").value(true))
+                .andExpect(jsonPath("$.dateRequired").value(false));
+            assertThat(saved).hasSize(1);
+            assertThat(saved.getFirst().getPreferredTimeRange()).isEqualTo(PreferredTimeRange.AFTERNOON);
+        } else {
+            result.andExpect(jsonPath("$.code").value(errorCode));
+            assertThat(saved).isEmpty();
+        }
+        assertThat(recommendationRepository.findAll()).noneMatch(candidate -> candidate.getUser().getId().equals(user.getId()));
+        verifyNoInteractions(calendar);
+    }
+
+    @Test
+    void 주말_제외는_할_일을_저장하고_다시_조회해도_보존한다() throws Exception {
+        String source = "주말을 제외하고 영어공부 4시간";
+        var raw = new ParsedTaskResponse("영어공부", TaskCategory.STUDY, 240, null, null, null,
+            null, null, null, source, false, false, null, null, null, null,
+            Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        var created = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.excludedDaysOfWeek", org.hamcrest.Matchers.containsInAnyOrder("SATURDAY", "SUNDAY")))
+            .andExpect(jsonPath("$.dateRequired").value(false))
+            .andReturn();
+        long id = mapper.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+        mvc.perform(get("/tasks/{taskId}", id).header("Authorization", 토큰()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.excludedDaysOfWeek", org.hamcrest.Matchers.containsInAnyOrder("SATURDAY", "SUNDAY")))
+            .andExpect(jsonPath("$.description").value(source));
+
+        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+        verifyNoInteractions(calendar);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "주말빼고 영어공부를 4시간씩 하고 싶어", "주말을 제외하고 영어공부 4시간",
+        "주말에는 말고 공부 1시간", "평일 빼고 독서 1시간",
+        "“주말 빼고” 공부 1시간", "주말 빼고 “영어 문법” 독서 1시간"
+    })
+    void 제외조건이_유실된_성공응답은_저장과_추천에_진입하지_않는다(String source) throws Exception {
+        var raw = new ParsedTaskResponse("영어공부", TaskCategory.STUDY, 240, null, null, null,
+            null, null, null, "영어공부 4시간", false, false, null, null);
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"));
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+        assertThat(recommendationRepository.findAll()).noneMatch(candidate -> candidate.getUser().getId().equals(user.getId()));
+        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+        verifyNoInteractions(calendar);
+    }
+
+    @ParameterizedTest
     @CsvSource(delimiter = '|', nullValues = "NULL", value = {
+        "“주말 빼고 떠나는 여행” 독서 1시간|NULL",
+        "‘평일 제외하고 떠나는 여행’ 책 읽기 1시간|NULL",
+        "주말여행 사진 정리 1시간|NULL",
+        "평일 일기 정리 1시간|NULL",
+        "주말 계획표에서 사진을 빼고 보고서 작성 1시간|NULL",
         "초등 수학 공부 1시간|NULL",
         "30초 영상 편집 1시간|NULL",
         "월/화 수업자료 복습 1시간|NULL",

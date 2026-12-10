@@ -32,7 +32,7 @@ final class LlmEvaluationRunner {
     }
 
     static Map<String,Object> dataset(String version) throws IOException {
-        Integer expectedCount = Map.of("v1",40,"v2",46,"v3",56).get(version);
+        Integer expectedCount = Map.of("v1",40,"v2",46,"v3",56,"v4",62).get(version);
         if (expectedCount==null) throw new IOException("UNKNOWN_DATASET_VERSION");
         try (InputStream in=LlmEvaluationRunner.class.getResourceAsStream("/llm/golden-dataset-"+version+".json")) {
             if (in==null) throw new IOException("GOLDEN_DATASET_MISSING");
@@ -52,7 +52,7 @@ final class LlmEvaluationRunner {
         manifest.put("datasetVersion",data.get("datasetVersion")); manifest.put("datasetSha256",hash(MAPPER.writeValueAsString(data)));
         manifest.put("datasetHashFormat", "Jackson canonical serialization of loaded dataset");
         manifest.put("configuredModel",properties.model()); manifest.put("repeats",repeats);
-        manifest.put("runnerVersion","2.1.0");
+        manifest.put("runnerVersion","2.2.0");
         manifest.put("plannedRequests",list(data.get("cases")).size()*repeats); manifest.put("codeCommit",codeCommit());
         manifest.put("javaScope","LlmParsingService + Task.create (no persistence, no HTTP 201 verification)");
         manifest.put("semanticPolicy","Known title aliases / canonical clarification only; all other meanings require manual review");
@@ -170,7 +170,7 @@ final class LlmEvaluationRunner {
         Task.create(new User("평가", "eval@example.com", "evaluation-only-not-login"),p.title(),p.category(),p.durationMinutes(),
             p.preferredDate(),p.preferredDayOfWeek(),p.preferredDateRange()==null?null:p.preferredDateRange().startDate(),
             p.preferredDateRange()==null?null:p.preferredDateRange().endDate(),p.preferredTimeRange(),p.deadline(),p.priority(),p.description(),
-            p.dateRequired(),p.timeRequired(),p.preferredStartTime());
+            p.dateRequired(),p.timeRequired(),p.preferredStartTime(),p.excludedDaysOfWeek());
     }
 
     private static String codeCommit() {

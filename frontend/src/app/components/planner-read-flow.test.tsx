@@ -91,6 +91,20 @@ it('URL_직접_접근과_새로고침은_저장_객체가_아닌_서버_상세�
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/1')).toHaveLength(2);
 });
 
+it('저장한_할_일을_다시_열면_최신_제외_요일을_표시한다', async () => {
+  const task = fixtureTask(1);
+  const fixture = createTaskFixture([{ ...task, excludedDaysOfWeek: ['TUESDAY'] }]);
+  const first = mount('/#planner?taskId=1', fixture);
+  const detail = await screen.findByRole('region', { name: '할 일 1' });
+  expect(within(detail).getByText('화 제외')).toBeVisible();
+  first.unmount();
+  fixture.setTasks([{ ...task, excludedDaysOfWeek: [] }]);
+  mount('/#planner?taskId=1', fixture);
+  const reopened = await screen.findByRole('region', { name: '할 일 1' });
+  expect(within(reopened).queryByText('제외 요일')).not.toBeInTheDocument();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/1')).toHaveLength(2);
+});
+
 it('Task_전환과_뒤로가기는_URL의_Task를_다시_복원한다', async () => {
   mount('/#planner', createTaskFixture([fixtureTask(1), fixtureTask(2)])); const user = userEvent.setup();
   await user.click(await screen.findByRole('link', { name: /할 일 1/ })); await screen.findByRole('region', { name: '할 일 1' });

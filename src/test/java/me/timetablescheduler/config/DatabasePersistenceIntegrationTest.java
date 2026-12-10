@@ -11,6 +11,13 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
+import java.util.Set;
+import me.timetablescheduler.domain.task.Task;
+import me.timetablescheduler.domain.task.TaskRepository;
+import me.timetablescheduler.domain.task.type.TaskCategory;
+import me.timetablescheduler.domain.task.type.TaskPriority;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import me.timetablescheduler.domain.timetable.TimetableSlot;
 import me.timetablescheduler.domain.timetable.TimetableSlotRepository;
 import me.timetablescheduler.domain.user.User;
@@ -106,6 +113,51 @@ class DatabasePersistenceIntegrationTest {
 			User restored = context.getBean(UserRepository.class).findByEmail("legacy@example.com").orElseThrow();
 			assertThat(restored.getId()).isEqualTo(userId);
 			assertThat(restored.getName()).isEqualTo("Legacy");
+		}
+	}
+
+	@Test
+	void 기존_파일_데이터를_보존하고_제외_요일은_서버를_재시작해도_유지한다() throws Exception {
+		Path databasePath = temporaryDirectory.resolve("weekday-exclusion");
+		long legacyTaskId;
+		try (ConfigurableApplicationContext context = 파일_DB_시작(databasePath)) {
+			var user = context.getBean(UserRepository.class)
+				.saveAndFlush(new User("테스터", "weekdays@example.com", "test-only-password"));
+			legacyTaskId = context.getBean(TaskRepository.class).saveAndFlush(Task.create(
+				user, "기존 과제", TaskCategory.ASSIGNMENT, 60, null, null, null, null, null,
+				null, TaskPriority.NORMAL, "기존 입력")).getId();
+		}
+		// 이전 스키마를 재현하기 위해 테스트 전용 파일에서만 새 테이블을 제거한다.
+		try (Connection connection = DriverManager.getConnection(파일_DB_URL(databasePath), "sa", "");
+			 Statement statement = connection.createStatement()) {
+			statement.execute("DROP TABLE task_excluded_day");
+			org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+				new org.springframework.core.io.ClassPathResource("db/migration/add-task-excluded-day.sql"));
+			org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+				new org.springframework.core.io.ClassPathResource("db/migration/add-task-excluded-day.sql"));
+		}
+
+		long newTaskId;
+		try (ConfigurableApplicationContext context = 파일_DB_시작(databasePath)) {
+			var tasks = context.getBean(TaskRepository.class);
+			new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(status -> {
+				Task legacy = tasks.findById(legacyTaskId).orElseThrow();
+				assertThat(legacy.getDescription()).isEqualTo("기존 입력");
+				assertThat(legacy.getExcludedDaysOfWeek()).isEmpty();
+			});
+			var user = context.getBean(UserRepository.class).findByEmail("weekdays@example.com").orElseThrow();
+			newTaskId = tasks.saveAndFlush(Task.create(user, "영어공부", TaskCategory.STUDY, 240,
+				null, null, null, null, null, null, TaskPriority.NORMAL, "주말 빼고 영어공부 4시간",
+				false, false, null, Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY))).getId();
+		}
+
+		try (ConfigurableApplicationContext context = 파일_DB_시작(databasePath)) {
+			var tasks = context.getBean(TaskRepository.class);
+			new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(status -> {
+				assertThat(tasks.findById(legacyTaskId).orElseThrow().getExcludedDaysOfWeek()).isEmpty();
+				assertThat(tasks.findById(newTaskId).orElseThrow().getExcludedDaysOfWeek())
+					.containsExactlyInAnyOrder(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
+			});
 		}
 	}
 

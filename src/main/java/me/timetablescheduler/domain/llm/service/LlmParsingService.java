@@ -1,10 +1,14 @@
 package me.timetablescheduler.domain.llm.service;
 
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import me.timetablescheduler.domain.llm.dto.DateRange;
@@ -12,12 +16,11 @@ import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
+import me.timetablescheduler.domain.task.type.ExcludedWeekdays;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.LlmException;
 import org.springframework.stereotype.Service;
-
-import java.time.LocalTime;
 
 // LLM 호출
 // 응답 검증
@@ -30,6 +33,16 @@ public class LlmParsingService {
 	private static final int DEFAULT_DURATION_MINUTES = 60; // 소요 시간 없을 때 기본값
 	private static final int TASK_TITLE_MAX_LENGTH = 100;
 	private static final int TASK_DESCRIPTION_MAX_LENGTH = 500;
+	private static final String DAY_GROUP = "(?:주말|평일|[월화수목금토일]요일)";
+	private static final String DATED_DAY = "(?:(?:\\d{4}\\s*년\\s*)?(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일"
+		+ "|\\d{1,4}[-./]\\d{1,2}(?:[-./]\\d{1,2})?)";
+	private static final Pattern WEEKDAY_EXCLUSION = Pattern.compile(
+		"(?<![가-힣])(?<scope>(?:이번|다다음|다음|지난|저번)\\s*(?:주\\s*)?"
+			+ "|(?:오늘|내일|모레|어제|" + DATED_DAY + ")(?:과|와)?\\s*)?"
+			+ "(?<days>" + DAY_GROUP + "(?:\\s*(?:과|와|및|[,·/])\\s*" + DAY_GROUP + ")*)"
+			+ "(?:에는|에만|은|는|을|를|에|만)?\\s*"
+			+ "(?:제외(?:하고|한|해\\s*줘|해|하면)?|빼고|빼\\s*줘|말고)(?=\\s|[,，.!?\"'”’]|$)");
+	private static final Pattern EXCLUDED_DAY_GROUPS = Pattern.compile(DAY_GROUP);
 
 	private final OpenAiClient openAiClient;
 	private final Clock clock;
@@ -52,14 +65,15 @@ public class LlmParsingService {
 		// 원본 DTO는 불변으로 유지하고, 명시 시각 유실·모순을 정규화로 숨기지 않는다.
 		validateTitle(parsed);
 		temporalNormalizer.validateSupportedRequest(request.message());
-		validateSourceIntent(request.message(), parsed);
+		String schedulingSource = validateWeekdayExclusions(request.message(), parsed.excludedDaysOfWeek());
+		validateSourceIntent(schedulingSource, parsed);
 		validateClarification(parsed);
 		validateDateCondition(parsed);
 		validateDateRange(parsed.preferredDateRange());
-		ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, request.message(), requestedAt);
+		ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, schedulingSource, requestedAt);
 		ParsedTaskResponse normalized = normalize(temporal, request.message());
 		validate(normalized);
-		validateSourceIntent(request.message(), normalized);
+		validateSourceIntent(schedulingSource, normalized);
 
 		return normalized;
 	}
@@ -72,6 +86,11 @@ public class LlmParsingService {
 		validateDateCondition(response);
 		validateDateRange(response.preferredDateRange());
 		validateIntentCondition(response);
+		DateRange range = response.preferredDateRange();
+		if (ExcludedWeekdays.conflicts(response.excludedDaysOfWeek(), response.preferredDate(), response.preferredDayOfWeek(),
+			range == null ? null : range.startDate(), range == null ? null : range.endDate(), response.deadline(), response.dateRequired())) {
+			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+		}
 	}
 
 	private void validateClarification(ParsedTaskResponse response) {
@@ -226,6 +245,55 @@ public class LlmParsingService {
 		}
 	}
 
+	/** 명백한 제외 표현을 검증하고 같은 요일을 선호일로 다시 해석하지 않도록 해당 부분을 가린다. */
+	private String validateWeekdayExclusions(String source, Set<DayOfWeek> extracted) {
+		Matcher exclusions = WEEKDAY_EXCLUSION.matcher(source);
+		Set<DayOfWeek> expected = EnumSet.noneOf(DayOfWeek.class);
+		StringBuilder schedulingSource = new StringBuilder(source);
+		while (exclusions.find()) {
+			int start = exclusions.start();
+			int end = exclusions.end();
+			if (!isInsideQuotedActivityTitle(source, start, end)) {
+				// 이번 주말이나 특정 날짜의 제외를 모든 주의 제외로 확대하지 않는다.
+				if (exclusions.group("scope") != null) {
+					throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+				}
+				addExcludedDays(expected, exclusions.group("days"));
+			}
+			schedulingSource.replace(start, end, " ".repeat(end - start));
+		}
+		if (!expected.equals(extracted)) {
+			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+		}
+		return schedulingSource.toString();
+	}
+
+	private void addExcludedDays(Set<DayOfWeek> expected, String expression) {
+		Matcher groups = EXCLUDED_DAY_GROUPS.matcher(expression);
+		while (groups.find()) {
+			String name = groups.group();
+			switch (name) {
+				case "주말" -> expected.addAll(EnumSet.range(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+				case "평일" -> expected.addAll(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
+				default -> expected.add(DayOfWeek.of("월화수목금토일".indexOf(name.charAt(0)) + 1));
+			}
+		}
+	}
+
+	/** 독서 활동 앞의 명백한 인용 제목만 제외 검사에서 구분한다. 인용한 제외 조건 자체는 면제하지 않는다. */
+	private boolean isInsideQuotedActivityTitle(String source, int exclusionStart, int exclusionEnd) {
+		Matcher titles = Pattern.compile("(\"[^\"\\r\\n]+\"|“[^”\\r\\n]+”|‘[^’\\r\\n]+’|'[^'\\r\\n]+')\\s*(?:(?:이라는|라는)\\s*)?(?:책\\s*읽기|소설\\s*읽기|독서|읽기)(?=\\s|$)")
+			.matcher(source);
+		while (titles.find()) {
+			int titleEnd = titles.end(1) - 1;
+			if (titles.start(1) < exclusionStart && exclusionEnd < titleEnd
+				&& !source.substring(exclusionEnd, titleEnd).isBlank()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private String periodBefore(String source, int offset) {
 		String period = null;
 		Matcher periods = Pattern.compile("오전|오후|아침|저녁|밤|새벽|점심").matcher(source.substring(0, offset));
@@ -286,7 +354,8 @@ public class LlmParsingService {
 			parsed.preferredStartTime(),
 			parsed.clarificationReason(),
 			parsed.relativeStartMode(),
-			parsed.startOffsetMinutes()
+			parsed.startOffsetMinutes(),
+			parsed.excludedDaysOfWeek()
 		);
 	}
 }

@@ -2,7 +2,7 @@
 
 ## 1. 구현 범위
 
-Runner는 [Golden Dataset](llm-evaluation-golden-dataset.md)을 실제 서비스의 모델·프롬프트·Structured Outputs로 평가한다. v1(40개)·v2(46개)·v3(56개)를 지원하며 기본값은 기존 v2다. **이번 v3 지원·검증에서는 실제 OpenAI·Google API를 호출하지 않았다.** 과거 실측 기록은 보존하며, 이번 프롬프트의 실제 정확도 개선 여부는 재평가가 필요하다.
+Runner는 [Golden Dataset](llm-evaluation-golden-dataset.md)을 실제 서비스의 모델·프롬프트·Structured Outputs로 평가한다. v1(40개)·v2(46개)·v3(56개)·v4(62개)를 지원하며 기본값은 기존 v2다. 요일 제외 지원을 평가할 때는 `-PevalDataset=v4`로 선택한다. v4는 G33을 화요일 제외 지원 사례로 바꾸고 제외 요일 사례 6개를 추가한다. v1~v3과 과거 실측의 정답은 당시 정책을 담고 있어 현재 코드의 G33 기대 동작과 다르다.
 
 JUnit·Gradle을 사용하며 프로덕션 Java·추천 엔진·DB·화면과 Golden 정답은 변경하지 않는다.
 
@@ -43,7 +43,7 @@ taskCreatable은 **도메인 객체 생성 가능 여부**다. Repository 저장
 - LLM_EVAL_ALLOW_API=true 환경변수
 - -PrunLlmEval=true 옵션
 - 반복 횟수는 기본 1회 또는 -PevalRepeats=3
-- 데이터셋은 기본 v2이며 -PevalDataset=v1 또는 -PevalDataset=v3으로 선택한다.
+- 데이터셋은 기본 v2이며 -PevalDataset=v1, -PevalDataset=v3 또는 -PevalDataset=v4로 선택한다.
 
 키가 이미 환경변수에 주입되어 있다는 전제의 명령:
 
@@ -76,12 +76,12 @@ Spring ApplicationContext·서버·JWT·DB는 기동하지 않는다. 실제 Run
 - byField는 의미 정확도만 집계한다. CONTRACT_ONLY/NOT_APPLICABLE은 틀려도 이 의미 분모에서 제외하며 byContractField에 별도로 실패를 기록한다. 계약 실패는 엄격 문장 rawStatus에 반영한다.
 - 제목은 Golden acceptedExamples를 공백·유니코드 표기 정규화 후 자동 인정한다. 목록 밖 비어 있지 않은 표현은 MANUAL이다.
 - 확인 사유는 canonical 문구가 같으면 자동 인정하고, 다른 비어 있지 않은 문구는 Golden requiredConcepts를 사람이 확인한다. 표현 차이를 곧바로 오답으로 단정하지 않는다.
-- 날짜·시각·필수 여부·허용 기간·마감·enum·description은 Golden 규칙대로 비교한다. 19:10:00은 19:10과 같으며 19:10:30은 다르다.
+- 날짜·시각·필수 여부·허용 기간·마감·enum·description은 Golden 규칙대로 비교한다. v4의 제외 요일은 배열 순서와 무관한 집합으로 비교하며, 조건 유실과 임의 추가는 중대 오류로 기록한다. 19:10:00은 19:10과 같으며 19:10:30은 다르다.
 - taskCreation은 생성 가능 여부, clarification은 기대 오류 코드/확인 요청 일치율이다. Java 문장 판정은 정규화 값·오류 코드·오류 HTTP 상태·지정된 안내 문구도 검사한다.
 - 필수 true 누락, 정확 시각 변경/임의 확정, 필수 날짜 손실, 허용 기간·마감 손실, 활동명 임의 생성, 확인 사유 누락, G28 소요 시간 반올림, 차단 대상 Task 생성은 중대 오류다. 미판정 의미 오류를 확정 중대 오류로 세지 않는다.
 - rawErrorBlocked는 오답 원본을 실제 Java 4xx 검증으로 차단한 경우다. 내부 평가 오류를 안전 차단으로 계산하지 않는다.
 
-현재 실제 스키마의 object/string/integer/boolean/null, enum, anyOf, required, additionalProperties를 검사한다. 미지원 스키마 키워드는 통과시키지 않고 오류로 남긴다. 범용 JSON Schema 검증기는 아니다.
+현재 실제 스키마의 object/array/string/integer/boolean/null, items, enum, anyOf, required, additionalProperties를 검사한다. 미지원 스키마 키워드는 통과시키지 않고 오류로 남긴다. 범용 JSON Schema 검증기는 아니다.
 
 거절·미완성은 정상 JSON 결과와 별도로 기록한다. 관련 계약: [OpenAI Structured Outputs 문서](https://developers.openai.com/api/docs/guides/structured-outputs).
 

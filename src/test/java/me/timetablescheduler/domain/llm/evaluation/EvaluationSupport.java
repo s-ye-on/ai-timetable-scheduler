@@ -43,7 +43,7 @@ final class EvaluationSupport {
     }
 
     private static void validate(Map<String, Object> s, Object value, String path, List<String> errors) {
-        Set<String> supported = Set.of("type", "enum", "anyOf", "required", "properties", "additionalProperties", "description", "title");
+        Set<String> supported = Set.of("type", "enum", "anyOf", "required", "properties", "additionalProperties", "description", "title", "items");
         if (!supported.containsAll(s.keySet())) { errors.add(path + ":UNSUPPORTED_SCHEMA_KEYWORD"); return; }
         if (s.containsKey("anyOf")) {
             boolean valid = list(s.get("anyOf")).stream().anyMatch(option -> schemaErrors(map(option), value).isEmpty());
@@ -53,6 +53,7 @@ final class EvaluationSupport {
         List<Object> types = s.get("type") instanceof List<?> ? list(s.get("type")) : List.of(s.getOrDefault("type", ""));
         boolean matches = types.stream().anyMatch(t -> switch (text(t)) {
             case "null" -> value == null;
+            case "array" -> value instanceof List<?>;
             case "object" -> value instanceof Map<?, ?>;
             case "string" -> value instanceof String;
             case "boolean" -> value instanceof Boolean;
@@ -61,6 +62,11 @@ final class EvaluationSupport {
         });
         if (!matches) { errors.add(path + ":TYPE"); return; }
         if (s.containsKey("enum") && !list(s.get("enum")).contains(value)) errors.add(path + ":ENUM");
+        if (value instanceof List<?> array && s.containsKey("items")) {
+            for (int i = 0; i < array.size(); i++) {
+                validate(map(s.get("items")), array.get(i), path + "[" + i + "]", errors);
+            }
+        }
         if (value instanceof Map<?, ?>) {
             Map<String, Object> object = map(value), properties = map(s.get("properties"));
             for (Object required : list(s.get("required"))) {

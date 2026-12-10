@@ -4,6 +4,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Set;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
@@ -27,7 +28,8 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		Boolean dateRequired,
 		Boolean timeRequired,
 		LocalTime preferredStartTime,
-		TaskStatus status
+		TaskStatus status,
+		Set<DayOfWeek> excludedDaysOfWeek
 	) implements TaskResponse {
 		public Create(
 			Long id,
@@ -45,7 +47,7 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 			TaskStatus status
 		) {
 			this(id, title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
-				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null, status);
+				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null, status, Set.of());
 		}
 	}
 
@@ -67,7 +69,8 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		LocalTime preferredStartTime,
 		LocalDateTime scheduledStartAt,
 		LocalDateTime scheduledEndAt,
-		TaskStatus status
+		TaskStatus status,
+		Set<DayOfWeek> excludedDaysOfWeek
 	) implements TaskResponse {
 		public Read(
 			Long id,
@@ -88,7 +91,7 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		) {
 			this(id, title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
 				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null,
-				scheduledStartAt, scheduledEndAt, status);
+				scheduledStartAt, scheduledEndAt, status, Set.of());
 		}
 	}
 }

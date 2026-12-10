@@ -89,6 +89,28 @@ it('홈에서도_동일한_분석_API로_저장하고_추천은_자동_생성하
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
 });
 
+it('분석_저장_직후_서버가_저장한_제외_요일을_상세_화면에_표시한다', async () => {
+  const fixture = createTaskFixture();
+  const read = fixture.transport.getMockImplementation()!;
+  const task = { ...fixtureTask(7, 'UNSCHEDULED', '영어공부'), durationMinutes: 240, excludedDaysOfWeek: ['SUNDAY', 'SATURDAY'] as const };
+  fixture.transport.mockImplementation(async (path, options) => {
+    if (path === '/tasks/natural-language' && options?.method === 'POST') {
+      fixture.setTasks([task]);
+      const { scheduledStartAt: _start, scheduledEndAt: _end, ...created } = task;
+      return fixtureJson(created, 201);
+    }
+    return read(path, options);
+  });
+  mount(fixture);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '주말 빼고 영어공부 4시간');
+  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  const detail = await screen.findByRole('region', { name: '영어공부' });
+  expect(within(detail).getByText('토·일 제외')).toBeVisible();
+  expect(fixture.transport.mock.calls.some(([path]) => path === '/tasks/7')).toBe(true);
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+});
+
 it.each(['GOOGLE_CALENDAR_FREE_BUSY_FAILED', 'GOOGLE_OAUTH_TOKEN_REFRESH_FAILED'])('추천_%s를_빈_일정이나_추천_없음으로_표시하지_않는다', async (code) => {
   const fixture = createTaskFixture([fixtureTask(1)], { 1: [fixtureRecommendation(1)] }); const original = fixture.transport.getMockImplementation()!;
   fixture.transport.mockImplementation((path, options) => path === '/tasks/1/recommendations' ? Promise.resolve(fixtureJson({ code }, 502)) : original(path, options));

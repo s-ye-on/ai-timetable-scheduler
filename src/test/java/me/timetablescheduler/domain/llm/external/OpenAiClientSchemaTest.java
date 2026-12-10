@@ -35,4 +35,17 @@ class OpenAiClientSchemaTest {
 		Map<String, Object> dateRequired = (Map<String, Object>) properties.get("dateRequired");
 		assertEquals(List.of("boolean", "null"), dateRequired.get("type"));
 	}
+
+	@Test
+	void 제외_요일은_일곱_요일만_담는_필수_배열이다() throws Exception {
+		Method schemaMethod = OpenAiClient.class.getDeclaredMethod("createParsedTaskResponseSchema");
+		schemaMethod.setAccessible(true);
+		var schema = (Map<?, ?>) schemaMethod.invoke(new OpenAiClient());
+		var properties = (Map<?, ?>) schema.get("properties");
+
+		assertTrue(((List<?>) schema.get("required")).contains("excludedDaysOfWeek"));
+		assertEquals(Map.of("type", "array", "items", Map.of("type", "string", "enum",
+			List.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"))),
+			properties.get("excludedDaysOfWeek"));
+	}
 }

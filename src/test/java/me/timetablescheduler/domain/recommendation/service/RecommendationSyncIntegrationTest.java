@@ -10,10 +10,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -247,6 +249,22 @@ class RecommendationSyncIntegrationTest {
 		assertThat(저장된_후보_조회(candidate).getGoogleEventId()).isEqualTo(eventId);
 		assertThat(저장된_후보_조회(candidate).getStatus()).isEqualTo(RecommendationStatus.SYNC_FAILED);
 		verify(google, times(1)).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+	}
+
+	@Test
+	void 제외_요일이_있는_할_일도_이미_등록된_이벤트를_중복_생성_없이_복구한다() {
+		task = tasks.save(Task.create(user, "영어 공부", TaskCategory.STUDY, 60, DATE, null, null, null,
+			null, null, TaskPriority.NORMAL, "주말 빼고 영어 공부", true, false, null,
+			Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)));
+		var candidate = 실패한_예약_생성();
+		when(clock.instant()).thenReturn(START.plusHours(2).atZone(SEOUL).toInstant());
+		when(google.hasMatchingEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any())).thenReturn(true);
+
+		assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+		assertThat(저장된_후보_조회(candidate).getGoogleEventId()).isEqualTo("abcde");
+		assertThat(tasks.findById(task.getId()).orElseThrow().getScheduledStartAt()).isEqualTo(START);
+		verify(google, never()).getBusyBlocks(anyString(), anyString(), any(), any());
+		verify(google, never()).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
 	}
 
 	@Test

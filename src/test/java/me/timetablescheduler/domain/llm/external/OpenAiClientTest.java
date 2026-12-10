@@ -88,14 +88,28 @@ class OpenAiClientTest {
 		server.expect(requestTo("https://openai.test/v1/responses"))
 			.andRespond(withSuccess(응답_본문_감싸기("""
 				{"title":"과제","category":"ASSIGNMENT","durationMinutes":90,
-				 "preferredDate":"2026-10-20","preferredTimeRange":"AFTERNOON","priority":"HIGH"}
+				 "preferredDate":"2026-10-20","preferredTimeRange":"AFTERNOON","priority":"HIGH",
+				 "excludedDaysOfWeek":["FRIDAY", "SUNDAY"]}
 				"""), MediaType.APPLICATION_JSON));
-		var result = client.parseTask("화요일 오후 과제 90분");
+		var result = client.parseTask("금요일과 일요일은 빼고 화요일 오후 과제 90분");
+		assertThat(result.excludedDaysOfWeek()).containsExactlyInAnyOrder(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SUNDAY);
 		assertThat(result.title()).isEqualTo("과제");
 		assertThat(result.durationMinutes()).isEqualTo(90);
 		assertThat(result.preferredDate()).isEqualTo(java.time.LocalDate.of(2026, 10, 20));
 		assertThat(result.preferredTimeRange().name()).isEqualTo("AFTERNOON");
 		assertThat(result.priority().name()).isEqualTo("HIGH");
+		server.verify();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+		"{}", "{\"excludedDaysOfWeek\":null}", "{\"excludedDaysOfWeek\":\"SATURDAY\"}",
+		"{\"excludedDaysOfWeek\":[null]}", "{\"excludedDaysOfWeek\":[0]}", "{\"excludedDaysOfWeek\":[\"WEEKEND\"]}"
+	})
+	void 요일_제외가_빠지거나_요일_배열이_아니면_구조화_응답_오류로_처리한다(String output) {
+		server.expect(requestTo("https://openai.test/v1/responses"))
+			.andRespond(withSuccess(응답_본문_감싸기(output), MediaType.APPLICATION_JSON));
+		오류_검증(ExceptionCode.INVALID_LLM_PARSE_RESULT.name(), () -> client.parseTask("공부 1시간"));
 		server.verify();
 	}
 
@@ -123,7 +137,8 @@ class OpenAiClientTest {
 				{"title":"공부","category":"STUDY","durationMinutes":60,
 				 "preferredDate":null,"preferredDayOfWeek":"MONDAY","preferredDateRange":null,
 				 "preferredTimeRange":"LUNCH","deadline":null,"priority":null,"description":null,
-				 "dateRequired":false,"timeRequired":false,"preferredStartTime":null,"clarificationReason":null}
+				 "dateRequired":false,"timeRequired":false,"preferredStartTime":null,"clarificationReason":null,
+				 "excludedDaysOfWeek":[]}
 				"""), MediaType.APPLICATION_JSON));
 		var service = new me.timetablescheduler.domain.llm.service.LlmParsingService(client, advancing);
 		var result = service.parseTask(new me.timetablescheduler.domain.llm.dto.LlmParseRequest("다음 주 월요일 점심에 공부 1시간"));
