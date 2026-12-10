@@ -17,7 +17,10 @@ public class ApiExceptionHandler {
 	public ResponseEntity<ErrorResponse> handleApiException(ApiException e, HttpServletRequest request) {
 		ExceptionCode code = e.getExceptionCode();
 
-		log.warn("Business Exception 발생 : {} ", code.name());
+		// 자연어 분석 실패는 분석 서비스에서 단계와 함께 한 번 기록한다.
+		if (!(e instanceof LlmException)) {
+			log.warn("Business Exception 발생 : {} ", code.name());
+		}
 
 		String reasonCode = e instanceof LlmException llm && llm.getReasonCode() != null
 			? llm.getReasonCode().name() : null;

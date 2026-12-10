@@ -3,6 +3,7 @@ package me.timetablescheduler.domain.llm.service;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.time.Clock;
@@ -11,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
@@ -29,7 +31,12 @@ import org.springframework.stereotype.Service;
 // Task 생성에 쓸 수 있는 형태로 정리
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class LlmParsingService {
+	// 프롬프트·응답 계약 또는 Java 해석 정책을 변경할 때 함께 올린다.
+	private static final int ANALYSIS_VERSION = 1;
+	private enum AnalysisStage { INPUT, OPENAI_CALL, MODEL_RESPONSE, SOURCE_VALIDATION, NORMALIZATION, FINAL_VALIDATION }
+
 	private static final int TIME_SLOT_MINUTES = 30;
 	private static final int DEFAULT_DURATION_MINUTES = 60; // 소요 시간 없을 때 기본값
 	private static final int TASK_TITLE_MAX_LENGTH = 100;
@@ -50,33 +57,50 @@ public class LlmParsingService {
 	private final LlmTemporalNormalizer temporalNormalizer = new LlmTemporalNormalizer();
 
 	public ParsedTaskResponse parseTask(LlmParseRequest request) {
-		// 가벼운 방어 코드
-		if (request == null || request.message() == null || request.message().isBlank()) {
-			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
+		long started = System.nanoTime();
+		AnalysisStage stage = AnalysisStage.INPUT;
+		try {
+			if (request == null || request.message() == null || request.message().isBlank()) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
+			}
+			LocalDateTime requestedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"));
+			stage = AnalysisStage.OPENAI_CALL;
+			ParsedTaskResponse parsed = openAiClient.parseTask(request.message(), requestedAt.toLocalDate());
+			stage = AnalysisStage.MODEL_RESPONSE;
+			if (parsed == null) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			}
+
+			stage = AnalysisStage.SOURCE_VALIDATION;
+			validateTitle(parsed);
+			temporalNormalizer.validateSupportedRequest(request.message());
+			String schedulingSource = validateWeekdayExclusions(request.message(), parsed.excludedDaysOfWeek());
+			validateSourceIntent(schedulingSource, parsed);
+			validateClarification(parsed, schedulingSource, requestedAt);
+			validateDateCondition(parsed);
+			validateDateRange(parsed.preferredDateRange());
+
+			stage = AnalysisStage.NORMALIZATION;
+			ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, schedulingSource, requestedAt);
+			ParsedTaskResponse normalized = normalize(temporal, request.message());
+			stage = AnalysisStage.FINAL_VALIDATION;
+			validate(normalized);
+			validateSourceIntent(schedulingSource, normalized);
+			return normalized;
+		} catch (RuntimeException failure) {
+			String code = "UNEXPECTED";
+			String reason = "NONE";
+			if (failure instanceof LlmException llm) {
+				code = llm.getExceptionCode().name();
+				if (llm.getReasonCode() != null) reason = llm.getReasonCode().name();
+				if (llm instanceof OpenAiClient.InvalidModelResponse) {
+					stage = AnalysisStage.MODEL_RESPONSE;
+				}
+			}
+			log.warn("llm_analysis_failed stage={} errorCode={} reasonCode={} analysisVersion={} elapsedMs={}",
+				stage, code, reason, ANALYSIS_VERSION, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+			throw failure;
 		}
-
-		LocalDateTime requestedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"));
-		ParsedTaskResponse parsed = openAiClient.parseTask(request.message(), requestedAt.toLocalDate());
-
-		// NPE 방지
-		if (parsed == null) {
-			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
-		}
-
-		// 원본 DTO는 불변으로 유지하고, 명시 시각 유실·모순을 정규화로 숨기지 않는다.
-		validateTitle(parsed);
-		temporalNormalizer.validateSupportedRequest(request.message());
-		String schedulingSource = validateWeekdayExclusions(request.message(), parsed.excludedDaysOfWeek());
-		validateSourceIntent(schedulingSource, parsed);
-		validateClarification(parsed, schedulingSource, requestedAt);
-		validateDateCondition(parsed);
-		validateDateRange(parsed.preferredDateRange());
-		ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, schedulingSource, requestedAt);
-		ParsedTaskResponse normalized = normalize(temporal, request.message());
-		validate(normalized);
-		validateSourceIntent(schedulingSource, normalized);
-
-		return normalized;
 	}
 
 	// 검증

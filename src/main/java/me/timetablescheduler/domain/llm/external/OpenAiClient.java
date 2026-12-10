@@ -11,8 +11,6 @@ import me.timetablescheduler.domain.llm.config.OpenAiProperties;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.LlmException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -25,8 +23,6 @@ import static java.util.Map.entry;
 
 @Component
 public class OpenAiClient {
-	private static final Logger log = LoggerFactory.getLogger(OpenAiClient.class);
-
 	private static final String DEFAULT_BASE_URL = "https://api.openai.com/v1";
 	private static final String RESPONSES_PATH = "/responses";
 	private static final String SEOUL_ZONE_ID = "Asia/Seoul";
@@ -66,38 +62,48 @@ public class OpenAiClient {
 	}
 
 	public ParsedTaskResponse parseTask(String message, LocalDate requestDate) {
+		String responseBody;
 		try {
-			String responseBody = restClient.post()
+			responseBody = restClient.post()
 				.uri(RESPONSES_PATH)
 				.body(createRequestBody(message, requestDate))
 				.retrieve()
 				.body(String.class);
 
+		} catch (LlmException exception) {
+			throw exception;
+		} catch (RestClientException exception) {
+			throw new LlmException(ExceptionCode.OPENAI_API_FAILED);
+		} catch (Exception exception) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+
+		try {
 			String outputText = extractOutputText(responseBody);
 			JsonNode parsed = objectMapper.readTree(outputText);
 			validateExcludedDays(parsed.path("excludedDaysOfWeek"));
 			return objectMapper.treeToValue(parsed, ParsedTaskResponse.class);
 		} catch (LlmException exception) {
 			throw exception;
-		} catch (RestClientException exception) {
-			log.warn("OpenAI API 호출 실패. exceptionType={}", exception.getClass().getSimpleName());
-			throw new LlmException(ExceptionCode.OPENAI_API_FAILED);
 		} catch (Exception exception) {
-			log.warn(
-				"OpenAI 응답 파싱 실패. exceptionType={}",
-				exception.getClass().getSimpleName()
-			);
-			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			throw new InvalidModelResponse();
+		}
+	}
+
+	/** 응답 수신 이후의 오류를 구분하되, 외부 API 오류 계약은 유지한다. */
+	public static final class InvalidModelResponse extends LlmException {
+		private InvalidModelResponse() {
+			super(ExceptionCode.INVALID_LLM_PARSE_RESULT);
 		}
 	}
 
 	private void validateExcludedDays(JsonNode days) {
 		if (!days.isArray()) {
-			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			throw new InvalidModelResponse();
 		}
 		for (JsonNode day : days) {
 			if (!day.isString() || !WEEKDAYS.contains(day.asString())) {
-				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+				throw new InvalidModelResponse();
 			}
 		}
 	}
@@ -592,7 +598,7 @@ public class OpenAiClient {
 	private String extractOutputText(String responseBody) throws Exception {
 		OpenAiResponsesApiResponse response = objectMapper.readValue(responseBody, OpenAiResponsesApiResponse.class);
 		if (response == null || response.output() == null) {
-			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			throw new InvalidModelResponse();
 		}
 
 		return response.output()
@@ -602,7 +608,7 @@ public class OpenAiClient {
 			.map(OpenAiResponseContent::text)
 			.filter(text -> text != null && !text.isBlank())
 			.findFirst()
-			.orElseThrow(() -> new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT));
+			.orElseThrow(InvalidModelResponse::new);
 	}
 
 	private String normalizeBaseUrl(String baseUrl) {
