@@ -30,13 +30,18 @@ export function HomePage({ client, profile }: { client: SettingsClient; profile:
 }
 function ScheduledTasks({ api }: { api: TaskReadApi }) {
   const request = useCallback(() => api.list(), [api]); const query = useRemoteRead(request);
+  const [canceled, setCanceled] = useState(false);
   const tasks = query.data ? scheduledTasks(query.data) : [];
   return <section className="card rail-card" aria-labelledby="scheduled-title"><div className="rail-title"><h2 id="scheduled-title">확정된 일정</h2><span className="tiny">시간순</span></div>
     <RemoteReadNotice {...query} label="확정된 일정을" onRetry={query.refresh} />
+    {canceled && <p role="status">일정을 취소했어요.</p>}
     {query.data && (tasks.length ? <><ul className="task-list scheduled-task-list">{tasks.map((task) => <li className="task-row" key={`${task.id}:${query.attempt}:${task.scheduledStartAt}:${task.scheduledEndAt}`}>
       <span className="task-symbol color-blue"><AppIcon name="timetable" /></span><div className="task-text"><a href={`/#planner?taskId=${task.id}`}>
         <strong>{task.title}</strong>{task.scheduledStartAt && task.scheduledEndAt ? <><p>{taskDateLabel(task.scheduledStartAt)}</p><p>{taskTimeLabel(task.scheduledStartAt)}–{taskTimeLabel(task.scheduledEndAt)}{task.scheduledStartAt.slice(0, 10) !== task.scheduledEndAt.slice(0, 10) && ` (${taskDateLabel(task.scheduledEndAt)} 종료)`}</p></> : <p>확정 날짜·시간을 다시 확인해 주세요.</p>}</a>
-        <span className="badge neutral">일정 확정됨</span><TaskSyncQuery task={task} api={api} />
+        <span className="badge neutral">일정 확정됨</span><TaskSyncQuery task={task} api={api} onCanceled={() => {
+          setCanceled(true);
+          query.refresh();
+        }} />
       </div></li>)}</ul><button type="button" className="link-btn" onClick={query.refresh}>일정 목록 새로고침</button></> : <div className="empty"><span className="empty-symbol"><AppIcon name="timetable" /></span>
       <h3>아직 확정된 일정이 없어요</h3><p>일정 추천에서 저장한 할 일을 열고 시간을 확인해 보세요.</p><a className="link-btn" href="/#planner">저장한 할 일 보기<TimetableIcon name="next" /></a></div>)}
   </section>;

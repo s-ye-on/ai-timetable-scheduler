@@ -7,6 +7,7 @@ import me.timetablescheduler.auth.security.CustomUserDetails;
 import me.timetablescheduler.domain.task.dto.TaskRequest;
 import me.timetablescheduler.domain.task.dto.TaskResponse;
 import me.timetablescheduler.domain.task.service.TaskService;
+import me.timetablescheduler.domain.task.service.TaskCancellationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -15,6 +16,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @RequestMapping("/tasks")
 public class TaskController {
+	private final TaskCancellationService taskCancellationService;
+
+	@PostMapping("/{taskId}/cancel")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void cancel(@PathVariable Long taskId, @AuthenticationPrincipal CustomUserDetails userDetails) {
+		taskCancellationService.cancel(taskId, userDetails.getId());
+	}
 	private final TaskService taskService;
 
 	@GetMapping

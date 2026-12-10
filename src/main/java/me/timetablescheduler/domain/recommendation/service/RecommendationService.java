@@ -172,7 +172,7 @@ public class RecommendationService {
 		recommendation.validateSelectable();
 		task.validateRecommendable();
 		validateCurrentConditions(userId, recommendation, task);
-		recommendation.reserveCalendarSync(UUID.randomUUID().toString().replace("-", ""));
+		recommendation.reserveCalendarSync(UUID.randomUUID().toString().replace("-", ""), calendarService.resolvePrimaryCalendarId(userId));
 		task.schedule(recommendation.getRecommendedStartAt(), recommendation.getRecommendedEndAt());
 		rejectOtherProposedRecommendations(task.getId(), userId, recommendation);
 	}
@@ -181,6 +181,9 @@ public class RecommendationService {
 		entityManager.clear();
 		userReader.readForUpdate(userId);
 		Recommendation recommendation = findRecommendation(recommendationId, userId);
+		if (recommendation.getStatus() == RecommendationStatus.CANCEL_PENDING || recommendation.getStatus() == RecommendationStatus.CANCELED) {
+			throw new RecommendationException(ExceptionCode.INVALID_RECOMMENDATION_STATUS_TRANSITION);
+		}
 		if (recommendation.getStatus() != RecommendationStatus.SYNCED) {
 			recommendation.resumeCalendarSync();
 			syncCalendarEvent(userId, recommendation, recommendation.getTask());

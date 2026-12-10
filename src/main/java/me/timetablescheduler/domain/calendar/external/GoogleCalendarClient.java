@@ -247,6 +247,62 @@ public class GoogleCalendarClient {
 		return privateProperties != null && eventId.equals(privateProperties.get(SYNC_ID_KEY));
 	}
 
+	public String resolvePrimaryCalendarId(String accessToken) {
+		try {
+			var primary = createCalendar(accessToken).calendars().get("primary").execute();
+			String id = primary == null ? null : primary.getId();
+			if (id != null && !id.isBlank() && id.length() <= 255 && !"primary".equals(id)) {
+				return id;
+			}
+		} catch (IOException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED);
+		}
+		throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED);
+	}
+
+	public void deleteAppEvent(String accessToken, String calendarId, String eventId) {
+		if (!isValidGoogleEventId(eventId)) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
+		}
+		if (!resolvePrimaryCalendarId(accessToken).equals(calendarId)) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_ACCOUNT_MISMATCH);
+		}
+
+		Calendar calendar = createCalendar(accessToken);
+		try {
+			Event event = calendar.events().get(calendarId, eventId).execute();
+			if (event == null || Data.isNull(event) || !eventId.equals(event.getId())) {
+				throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_UNCONFIRMED);
+			}
+			if ("cancelled".equals(event.getStatus())) {
+				return;
+			}
+			if (!matchesSyncId(event, eventId) || (event.getAttendees() != null && !event.getAttendees().isEmpty())
+				|| (event.getRecurrence() != null && !event.getRecurrence().isEmpty())
+				|| event.getRecurringEventId() != null || event.getEtag() == null || event.getEtag().isBlank()) {
+				throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
+			}
+			var deletion = calendar.events().delete(calendarId, eventId);
+			deletion.getRequestHeaders().setIfMatch(event.getEtag());
+			deletion.execute();
+		} catch (GoogleJsonResponseException e) {
+			if (e.getStatusCode() == 404 || isAlreadyDeleted(e)) {
+				if (resolvePrimaryCalendarId(accessToken).equals(calendarId)) {
+					return;
+				}
+			}
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_UNCONFIRMED);
+		} catch (IOException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_UNCONFIRMED);
+		}
+	}
+
+	private boolean isAlreadyDeleted(GoogleJsonResponseException error) {
+		return error.getStatusCode() == 410 && error.getDetails() != null
+			&& error.getDetails().getErrors() != null
+			&& error.getDetails().getErrors().stream().anyMatch(detail -> "deleted".equals(detail.getReason()));
+	}
+
 	private boolean matchesDateTime(EventDateTime eventDateTime, LocalDateTime expected) {
 		return eventDateTime != null
 			&& !Data.isNull(eventDateTime)

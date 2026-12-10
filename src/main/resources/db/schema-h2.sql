@@ -98,12 +98,13 @@ CREATE TABLE IF NOT EXISTS recommendation (
     reason VARCHAR(500) NOT NULL,
     status VARCHAR(20) NOT NULL,
     google_event_id VARCHAR(255),
+    google_calendar_id VARCHAR(255),
     match_type VARCHAR(32),
     created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_recommendation_user FOREIGN KEY (user_id) REFERENCES users (id),
     CONSTRAINT fk_recommendation_task FOREIGN KEY (task_id) REFERENCES task (id),
-    CONSTRAINT ck_recommendation_status CHECK (status IN ('PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED')),
+    CONSTRAINT ck_recommendation_cancellation_status CHECK (status IN ('PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED')),
     CONSTRAINT ck_recommendation_match_type CHECK (match_type IS NULL OR match_type IN ('EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'))
 );
 

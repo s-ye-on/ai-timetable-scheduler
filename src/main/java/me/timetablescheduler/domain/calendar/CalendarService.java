@@ -147,6 +147,17 @@ public class CalendarService {
 		return refreshIfExpired(token);
 	}
 
+	@Transactional
+	public String resolvePrimaryCalendarId(Long userId) {
+		return googleCalendarClient.resolvePrimaryCalendarId(getValidToken(userId).getAccessToken());
+	}
+
+	@Transactional
+	public void deleteAppEvent(Long userId, String calendarId, String eventId) {
+		CalendarToken token = getValidToken(userId);
+		googleCalendarClient.deleteAppEvent(token.getAccessToken(), calendarId, eventId);
+	}
+
 	private CalendarToken refreshIfExpired(CalendarToken token) {
 		if (!token.isExpired(now())) {
 			return token;

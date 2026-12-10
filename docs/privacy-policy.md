@@ -16,7 +16,7 @@ Campus Planner는 2026년 졸업전시용 일정 추천 서비스입니다.
 
 Google Calendar는 선택 사항입니다. **미연동 상태에서도 분석·추천은 가능**하지만 Google 충돌 검사는 제외되며, 최종 등록에는 연결이 필요합니다.
 
-요청 권한은 `https://www.googleapis.com/auth/calendar`로, 접근 가능한 Calendar의 조회·수정·공유·영구 삭제를 허용하는 범위입니다. 실제로는 기본 Calendar의 점유 시간 조회, **사용자가 최종 등록을 요청한 이벤트 생성**, 등록 확인·복구에 사용합니다. 기존 이벤트는 수정·삭제하지 않습니다.
+요청 권한은 `https://www.googleapis.com/auth/calendar`로, 접근 가능한 Calendar의 조회·수정·공유·영구 삭제를 허용하는 범위입니다. 실제로는 기본 Calendar의 점유 시간 조회, **사용자가 요청한 이벤트 등록과 등록 확인·복구**, 사용자가 취소를 확정한 Campus Planner 이벤트의 삭제에 사용합니다.
 
 등록 시 제목·입력 원문을 포함한 설명·시작/종료 시각·식별 정보를 Google에 전송하고, 서버에는 연동 토큰·만료 시각·Calendar 및 이벤트 식별자를 저장합니다. Google 데이터는 연동에만 사용하고 광고·판매·범용 AI 학습에 이용하지 않습니다. [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)의 Limited Use 요건을 따릅니다.
 

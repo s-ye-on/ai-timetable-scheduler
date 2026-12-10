@@ -21,6 +21,58 @@ async function showSavedTasks() {
   if (!summary.closest('details')?.open) await userEvent.click(summary);
 }
 
+it('확정_일정은_사용자가_취소를_확정한_뒤에만_서버에서_취소한다', async () => {
+  const fixture = createTaskFixture([fixtureTask(1, 'SCHEDULED')], { 1: [fixtureRecommendation(1, 'SYNCED')] });
+  const original = fixture.transport.getMockImplementation()!;
+  const cancel = vi.fn(() => {
+    fixture.setTasks([fixtureTask(1, 'CANCELED')]);
+    return new Response(null, { status: 204 });
+  });
+  fixture.transport.mockImplementation(async (path, options) =>
+    path === '/tasks/1/cancel' && options?.method === 'POST' ? cancel() : original(path, options));
+  mount('/#home', fixture);
+  await userEvent.click(await screen.findByRole('button', { name: '일정 취소' }));
+  expect(cancel).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: '일정 유지' }));
+  expect(cancel).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: '일정 취소' }));
+  await userEvent.click(screen.getByRole('button', { name: '취소 확정' }));
+  expect(await screen.findByText('일정을 취소했어요.')).toBeVisible();
+  expect(await screen.findByText('아직 확정된 일정이 없어요')).toBeVisible();
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it('취소_응답이_유실되면_일정_상태를_조회해_완료를_복원한다', async () => {
+  const fixture = createTaskFixture([fixtureTask(1, 'SCHEDULED')], { 1: [fixtureRecommendation(1, 'SYNCED')] });
+  const original = fixture.transport.getMockImplementation()!;
+  const cancel = vi.fn(() => {
+    fixture.setTasks([fixtureTask(1, 'CANCELED')]);
+    throw new TypeError('취소 응답 유실');
+  });
+  fixture.transport.mockImplementation(async (path, options) =>
+    path === '/tasks/1/cancel' && options?.method === 'POST' ? cancel() : original(path, options));
+  mount('/#home', fixture);
+  await userEvent.click(await screen.findByRole('button', { name: '일정 취소' }));
+  await userEvent.click(screen.getByRole('button', { name: '취소 확정' }));
+  expect(await screen.findByText('일정을 취소했어요.')).toBeVisible();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(fixture.transport.mock.calls.some(([path]) => path === '/tasks/1')).toBe(true);
+});
+
+it('새로고침_후_취소_대기_일정에는_취소_재확인만_제공한다', async () => {
+  const fixture = createTaskFixture([fixtureTask(1, 'SCHEDULED')], { 1: [fixtureRecommendation(1, 'CANCEL_PENDING')] });
+  const original = fixture.transport.getMockImplementation()!;
+  const cancel = vi.fn(() => fixtureJson({ code: 'GOOGLE_CALENDAR_CANCELLATION_ACCOUNT_MISMATCH' }, 409));
+  fixture.transport.mockImplementation(async (path, options) =>
+    path === '/tasks/1/cancel' && options?.method === 'POST' ? cancel() : original(path, options));
+  mount('/#home', fixture);
+  await userEvent.click(await screen.findByRole('button', { name: '일정 취소 다시 확인' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('일정을 등록했던 Google 계정을 다시 연결해 주세요.');
+  expect(screen.getByText('일정 취소 확인 필요')).toBeVisible();
+  expect(screen.queryByText('일정을 취소했어요.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Calendar 동기화 다시 시도' })).not.toBeInTheDocument();
+});
+
 it('실제_사용자_홈에_예시_일정_대신_확정된_일정의_빈_상태를_표시한다', async () => {
   const fixture = createSettingsFixture(); const original = fixture.transport.getMockImplementation()!;
   fixture.transport.mockImplementation((path, options) => path === '/tasks' ? Promise.resolve(fixtureJson([])) : original(path, options));

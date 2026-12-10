@@ -35,7 +35,6 @@ export function parseHistory(body: unknown, taskId: number): RecommendationRead[
     return item;
   });
 }
-/** M4는 조회 API만 제공한다. 생성·선택·재시도는 후속 단계에서 별도로 연결한다. */
 export class TaskReadApi {
   constructor(private readonly client: TaskReadClient) {}
   async list(): Promise<TaskRead[]> {
@@ -51,6 +50,10 @@ export class TaskReadApi {
   async history(id: number): Promise<RecommendationRead[]> {
     return parseHistory(await this.client.authenticatedRequest(`/tasks/${id}/recommendations?includeHistory=true`), id);
   }
+
+  async cancelScheduled(id: number): Promise<void> {
+    await this.client.authenticatedRequest(`/tasks/${id}/cancel`, { method: 'POST' });
+  }
 }
 export function scheduledTasks(tasks: TaskRead[]): TaskRead[] {
   return tasks.filter((task) => task.status === 'SCHEDULED').sort((a, b) => {
@@ -60,7 +63,7 @@ export function scheduledTasks(tasks: TaskRead[]): TaskRead[] {
 }
 export function currentSync(task: TaskRead, history: RecommendationRead[]) {
   if (!task.scheduledStartAt || !task.scheduledEndAt) return null;
-  return history.filter((item) => ['SELECTED', 'SYNCED', 'SYNC_FAILED'].includes(item.status)
+  return history.filter((item) => ['SELECTED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED'].includes(item.status)
     && localDateTimeKey(item.recommendedStartAt) === localDateTimeKey(task.scheduledStartAt!)
     && localDateTimeKey(item.recommendedEndAt) === localDateTimeKey(task.scheduledEndAt!)).sort((a, b) => b.id - a.id)[0] || null;
 }

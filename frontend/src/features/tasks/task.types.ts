@@ -1,7 +1,7 @@
 import type { SettingsClient } from '@/features/preferences/preference.types';
 export type TaskReadClient = SettingsClient;
 export const TASK_STATUSES = ['UNSCHEDULED', 'SCHEDULED', 'COMPLETED', 'CANCELED'] as const;
-export const RECOMMENDATION_STATUSES = ['PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED'] as const;
+export const RECOMMENDATION_STATUSES = ['PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED'] as const;
 export const TASK_DAY_LABELS = {
   MONDAY: '월', TUESDAY: '화', WEDNESDAY: '수', THURSDAY: '목', FRIDAY: '금', SATURDAY: '토', SUNDAY: '일',
 } as const;

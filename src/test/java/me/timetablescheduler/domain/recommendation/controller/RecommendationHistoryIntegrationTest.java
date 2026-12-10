@@ -147,6 +147,15 @@ class RecommendationHistoryIntegrationTest {
 
 	private String 인증_헤더_생성() { return "Bearer " + accessToken; }
 
+	@Test
+	void 취소_API는_다른_사용자에게_일정의_존재를_노출하지_않는다() throws Exception {
+		String other = 회원가입(UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+		mvc.perform(post("/tasks/{taskId}/cancel", task.getId())
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + other))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND_TASK"));
+		verifyNoInteractions(google);
+	}
+
 	private String 회원가입(String email) throws Exception {
 		var result = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"name\":\"테스터\",\"email\":\"" + email + "\",\"password\":\"password123\"}"))

@@ -6,5 +6,7 @@ public enum RecommendationStatus {
 	REJECTED,
 	EXPIRED,
 	SYNCED,
-	SYNC_FAILED
+	SYNC_FAILED,
+	CANCEL_PENDING,
+	CANCELED
 }

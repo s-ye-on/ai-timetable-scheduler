@@ -63,6 +63,8 @@ public enum ExceptionCode {
 
 	// 409 Conflict
 	GOOGLE_CALENDAR_EVENT_MISMATCH(HttpStatus.CONFLICT, "Google Calendar 이벤트가 예약 정보와 다릅니다. 외부 일정을 확인해주세요."),
+	GOOGLE_CALENDAR_CANCELLATION_UNCONFIRMED(HttpStatus.BAD_GATEWAY, "Google Calendar에서 일정 삭제 여부를 확인하지 못했습니다."),
+	GOOGLE_CALENDAR_CANCELLATION_ACCOUNT_MISMATCH(HttpStatus.CONFLICT, "일정을 등록했던 Google 계정을 다시 연결해주세요."),
 	GOOGLE_CALENDAR_SYNC_RECOVERY_REQUIRED(HttpStatus.CONFLICT, "기존 동기화 기록을 안전하게 확인할 수 없습니다. Calendar 일정을 직접 확인해주세요."),
 	GOOGLE_CALENDAR_RECONNECT_BLOCKED(HttpStatus.CONFLICT, "미완료된 Calendar 동기화를 먼저 복구한 후 다시 연결해주세요."),
 	RECOMMENDATION_NO_LONGER_AVAILABLE(HttpStatus.CONFLICT, "추천 후보가 현재 일정 조건과 충돌하거나 더 이상 유효하지 않습니다. 다시 추천해주세요."),

@@ -37,6 +37,11 @@ import me.timetablescheduler.domain.task.Task;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.domain.task.TaskRepository;
+import me.timetablescheduler.domain.task.service.TaskCancellationService;
+import me.timetablescheduler.domain.task.type.TaskStatus;
+import me.timetablescheduler.global.exception.CalendarException;
+import me.timetablescheduler.global.exception.ExceptionCode;
+import me.timetablescheduler.global.exception.RecommendationException;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +52,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(
@@ -60,6 +67,7 @@ class GoogleCalendarSyncIntegrationTest {
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
 	@Autowired private RecommendationService service;
+	@Autowired private TaskCancellationService cancellation;
 	@Autowired private RecommendationRepository recommendations;
 	@Autowired private TaskRepository tasks;
 	@Autowired private UserRepository users;
@@ -194,6 +202,142 @@ class GoogleCalendarSyncIntegrationTest {
 		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getGoogleEventId()).isNotBlank();
 	}
 
+	@Test
+	void 삭제_응답을_잃어도_재등록은_차단하고_취소를_복구한다() {
+		var candidate = 동기화된_후보();
+		eventStore.loseNextDelete.set(true);
+
+		assertThatThrownBy(() -> cancellation.cancel(task.getId(), user.getId()))
+			.isInstanceOfSatisfying(CalendarException.class, error ->
+				assertThat(error.getExceptionCode()).isEqualTo(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_UNCONFIRMED));
+		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.CANCEL_PENDING);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		assertThatThrownBy(() -> service.select(user.getId(), candidate.getId())).isInstanceOf(RecommendationException.class);
+
+		cancellation.cancel(task.getId(), user.getId());
+		cancellation.cancel(task.getId(), user.getId());
+		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.CANCELED);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.CANCELED);
+		assertThat(eventStore.deletes.get()).isEqualTo(1);
+		assertThat(eventStore.inserts.get()).isEqualTo(1);
+	}
+
+	@Test
+	void 다른_캘린더에_연결되어_있으면_삭제하지_않는다() {
+		var candidate = 동기화된_후보();
+		eventStore.calendarId = "other-calendar";
+		assertThatThrownBy(() -> cancellation.cancel(task.getId(), user.getId()))
+			.isInstanceOfSatisfying(CalendarException.class, error ->
+				assertThat(error.getExceptionCode()).isEqualTo(ExceptionCode.GOOGLE_CALENDAR_CANCELLATION_ACCOUNT_MISMATCH));
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		assertThat(eventStore.deletes.get()).isZero();
+		assertThat(eventStore.events).containsKey(candidate.getGoogleEventId());
+		eventStore.calendarId = "original-calendar";
+		cancellation.cancel(task.getId(), user.getId());
+		assertThat(eventStore.deletes.get()).isEqualTo(1);
+	}
+
+	@Test
+	void 취소한_시간은_다른_충돌이_없으면_새_할_일에_추천할_수_있다() {
+		동기화된_후보();
+		var next = tasks.save(Task.create(user, "다른 작업", TaskCategory.PERSONAL, 60, DATE, null,
+			null, null, null, null, TaskPriority.NORMAL, null, true, true, START.toLocalTime()));
+		assertThat(service.recommend(user.getId(), next.getId()).recommendations()).isEmpty();
+		cancellation.cancel(task.getId(), user.getId());
+		assertThat(service.recommend(user.getId(), next.getId()).recommendations())
+			.singleElement().satisfies(item -> assertThat(item.recommendedStartAt()).isEqualTo(START));
+	}
+
+	@Test
+	void 같은_마이그레이션을_다시_실행해도_취소_이력과_캘린더_식별자는_보존된다() {
+		var candidate = 동기화된_후보();
+		cancellation.cancel(task.getId(), user.getId());
+		var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migration/add-recommendation-cancellation.sql"));
+		migration.execute(jdbc.getDataSource());
+		migration.execute(jdbc.getDataSource());
+		var stored = recommendations.findById(candidate.getId()).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(RecommendationStatus.CANCELED);
+		assertThat(stored.getGoogleCalendarId()).isEqualTo("original-calendar");
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.CANCELED);
+	}
+
+	@Test
+	void 조회_뒤_Google_일정이_바뀌면_조건부_삭제가_실패하고_시간을_유지한다() {
+		var candidate = 동기화된_후보();
+		eventStore.changeBeforeDelete.set(true);
+		assertThatThrownBy(() -> cancellation.cancel(task.getId(), user.getId())).isInstanceOf(CalendarException.class);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.CANCEL_PENDING);
+		assertThat(eventStore.events).containsKey(candidate.getGoogleEventId());
+	}
+
+	@Test
+	void 과거_기록의_원래_캘린더를_확인하지_못하면_확정_시간을_유지한다() {
+		var candidate = 동기화된_후보();
+		jdbc.update("UPDATE recommendation SET google_calendar_id = NULL WHERE id = ?", candidate.getId());
+		String previous = eventStore.events.remove(candidate.getGoogleEventId());
+		assertThatThrownBy(() -> cancellation.cancel(task.getId(), user.getId())).isInstanceOf(CalendarException.class);
+		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.SYNCED);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		assertThat(eventStore.deletes.get()).isZero();
+		eventStore.events.put(candidate.getGoogleEventId(), previous);
+		cancellation.cancel(task.getId(), user.getId());
+		assertThat(eventStore.deletes.get()).isEqualTo(1);
+	}
+
+	@Test
+	void 삭제_후_DB_반영이_실패해도_재요청으로_복구한다() {
+		var candidate = 동기화된_후보();
+		jdbc.execute("ALTER TABLE recommendation ADD CONSTRAINT test_cancel_commit CHECK (id <> "
+			+ candidate.getId() + " OR status <> 'CANCELED')");
+		try {
+			assertThatThrownBy(() -> cancellation.cancel(task.getId(), user.getId())).isInstanceOf(DataIntegrityViolationException.class);
+		} finally {
+			jdbc.execute("ALTER TABLE recommendation DROP CONSTRAINT test_cancel_commit");
+		}
+		assertThat(eventStore.events).doesNotContainKey(candidate.getGoogleEventId());
+		assertThat(recommendations.findById(candidate.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.CANCEL_PENDING);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		cancellation.cancel(task.getId(), user.getId());
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.CANCELED);
+		assertThat(eventStore.deletes.get()).isEqualTo(1);
+	}
+
+	@Test
+	void 동시_취소_두_건과_등록_복구가_들어와도_이벤트는_한_번만_삭제한다() throws Exception {
+		var candidate = 동기화된_후보();
+		var deleting = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		eventStore.deleting = deleting;
+		eventStore.releaseDelete = release;
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			var first = executor.submit(() -> cancellation.cancel(task.getId(), user.getId()));
+			try {
+				assertThat(deleting.await(5, TimeUnit.SECONDS)).isTrue();
+				var second = executor.submit(() -> cancellation.cancel(task.getId(), user.getId()));
+				var recovery = executor.submit(() -> assertThatThrownBy(() -> service.select(user.getId(), candidate.getId()))
+					.isInstanceOf(RecommendationException.class));
+				release.countDown();
+				first.get(5, TimeUnit.SECONDS);
+				second.get(5, TimeUnit.SECONDS);
+				recovery.get(5, TimeUnit.SECONDS);
+			} finally {
+				release.countDown();
+			}
+		}
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.CANCELED);
+		assertThat(eventStore.deletes.get()).isEqualTo(1);
+		assertThat(eventStore.inserts.get()).isEqualTo(1);
+	}
+
+	private Recommendation 동기화된_후보() {
+		var candidate = 후보_생성();
+		assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+		var stored = recommendations.findById(candidate.getId()).orElseThrow();
+		assertThat(stored.getGoogleCalendarId()).isEqualTo("original-calendar");
+		return stored;
+	}
+
 	private Recommendation 후보_생성() {
 		return recommendations.save(Recommendation.create(user, task, START, START.plusHours(1), 1, 80, "기존 후보"));
 	}
@@ -219,6 +363,12 @@ class GoogleCalendarSyncIntegrationTest {
 		private final Map<String, String> events = new ConcurrentHashMap<>();
 		private final AtomicInteger inserts = new AtomicInteger();
 		private final AtomicInteger lookups = new AtomicInteger();
+		private final AtomicInteger deletes = new AtomicInteger();
+		private final AtomicBoolean loseNextDelete = new AtomicBoolean();
+		private final AtomicBoolean changeBeforeDelete = new AtomicBoolean();
+		private volatile String calendarId = "original-calendar";
+		private volatile CountDownLatch deleting;
+		private volatile CountDownLatch releaseDelete;
 		private final AtomicBoolean loseNextInsert = new AtomicBoolean();
 		private final AtomicBoolean conflictNextInsert = new AtomicBoolean();
 		private volatile int failedLookupCall = -1;
@@ -236,6 +386,12 @@ class GoogleCalendarSyncIntegrationTest {
 			events.clear();
 			inserts.set(0);
 			lookups.set(0);
+			deletes.set(0);
+			loseNextDelete.set(false);
+			changeBeforeDelete.set(false);
+			calendarId = "original-calendar";
+			deleting = null;
+			releaseDelete = null;
 			loseNextInsert.set(false);
 			conflictNextInsert.set(false);
 			failedLookupCall = -1;
@@ -271,6 +427,28 @@ class GoogleCalendarSyncIntegrationTest {
 
 		@Override
 		public LowLevelHttpResponse execute() throws IOException {
+			if ("GET".equals(method) && url.endsWith("/calendars/primary")) {
+				return 응답_생성(200, "{\"id\":\"" + eventStore.calendarId + "\"}");
+			}
+			if ("DELETE".equals(method) && url.contains("/calendars/original-calendar/events/")) {
+				assertThat(getFirstHeaderValue("If-Match")).isEqualTo("\"event-revision\"");
+				eventStore.deletes.incrementAndGet();
+				if (eventStore.changeBeforeDelete.getAndSet(false)) {
+					return 응답_생성(412, "{\"error\":{\"message\":\"changed event revision\"}}");
+				}
+				if (eventStore.deleting != null) {
+					eventStore.deleting.countDown();
+					try {
+						if (!eventStore.releaseDelete.await(5, TimeUnit.SECONDS)) throw new IOException("delete test timed out");
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						throw new IOException(e);
+					}
+				}
+				eventStore.events.remove(url.substring(url.lastIndexOf('/') + 1));
+				if (eventStore.loseNextDelete.getAndSet(false)) throw new java.net.SocketTimeoutException("lost delete response");
+				return 응답_생성(204, "");
+			}
 			if (url.contains("/freeBusy")) {
 				return 응답_생성(200, "{\"calendars\":{\"primary\":{\"busy\":[]}}}");
 			}
@@ -294,7 +472,8 @@ class GoogleCalendarSyncIntegrationTest {
 				}
 				String eventId = url.substring(url.lastIndexOf('/') + 1);
 				String body = eventStore.events.get(eventId);
-				return body == null ? 응답_생성(404, "{\"error\":{\"message\":\"not found\"}}") : 응답_생성(200, body);
+				return body == null ? 응답_생성(404, "{\"error\":{\"message\":\"not found\"}}")
+					: 응답_생성(200, "{\"etag\":\"\\\"event-revision\\\"\"," + body.substring(1));
 			}
 			return 응답_생성(500, "{\"error\":{\"message\":\"unexpected request\"}}");
 		}

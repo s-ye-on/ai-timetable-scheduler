@@ -68,6 +68,9 @@ public class Recommendation {
 	// SELECTED/SYNC_FAILED에서는 재시도에 사용할 예약 ID, SYNCED에서만 외부 확인이 완료된 ID다.
 	private String googleEventId;
 
+	@Column(length = 255)
+	private String googleCalendarId;
+
 	@Column(nullable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
@@ -138,6 +141,25 @@ public class Recommendation {
 		validateGoogleEventId(eventId);
 		select();
 		this.googleEventId = eventId;
+	}
+
+	public void reserveCalendarSync(String eventId, String calendarId) {
+		reserveCalendarSync(eventId);
+		this.googleCalendarId = calendarId;
+	}
+
+	public void beginCancellation(String calendarId) {
+		validateStatus(RecommendationStatus.SYNCED);
+		this.googleCalendarId = calendarId;
+		this.status = RecommendationStatus.CANCEL_PENDING;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
+	public void finishCancellation() {
+		validateStatus(RecommendationStatus.CANCEL_PENDING);
+		task.cancel();
+		this.status = RecommendationStatus.CANCELED;
+		this.updatedAt = OffsetDateTime.now();
 	}
 
 	public void resumeCalendarSync() {

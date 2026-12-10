@@ -21,7 +21,7 @@ import { registrationError } from '@/features/tasks/registration-error';
 
 const TASK_LABELS = { UNSCHEDULED: '미확정', SCHEDULED: '일정 확정됨', COMPLETED: '완료된 할 일', CANCELED: '취소된 할 일' };
 const CATEGORIES = { STUDY: '공부', ASSIGNMENT: '과제', APPOINTMENT: '약속', PERSONAL: '개인 일정' };
-const STATUS_LABELS = { PROPOSED: '저장된 후보 · 최신 검증 전', SELECTED: '선택됨 · 동기화 확인 필요', REJECTED: '제외된 후보', EXPIRED: '만료된 후보', SYNCED: 'Calendar 동기화 완료', SYNC_FAILED: 'Calendar 동기화 실패' };
+const STATUS_LABELS = { PROPOSED: '저장된 후보 · 최신 검증 전', SELECTED: '선택됨 · 동기화 확인 필요', REJECTED: '제외된 후보', EXPIRED: '만료된 후보', SYNCED: 'Calendar 동기화 완료', SYNC_FAILED: 'Calendar 동기화 실패', CANCEL_PENDING: '일정 취소 확인 필요', CANCELED: '일정 취소 완료' };
 
 export function PlannerPage({ client, taskId }: { client: TaskReadClient; taskId?: number }) {
   const api = useMemo(() => new TaskReadApi(client), [client]);
@@ -141,7 +141,8 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
       {calendar.data === false && !showCalendar && <div className="notice"><button type="button" className="btn btn-secondary" onClick={() => setShowCalendar(true)} disabled={busy}>Google Calendar 연결하기</button><p>연결 후 작업 상태를 다시 확인해 주세요. 연결만으로 후보 검증이 완료되는 것은 아니에요.</p></div>}
       {showCalendar && <CalendarConnection api={calendarApi} manage returnHref={`/#planner?taskId=${id}`} onReturn={() => { setShowCalendar(false); refresh(); }} />}
       {current?.status === 'SYNCED' && !busy && <section className="card success-card" aria-label="일정 등록 완료"><div className="success-mark"><TimetableIcon name="check" /></div><h2>일정이 등록되었어요!</h2><p>서버에서 Google Calendar 동기화 완료를 확인했어요.</p><div className="success-detail"><h3>{task.title}</h3><p>{taskDateLabel(current.recommendedStartAt)} · {taskTimeLabel(current.recommendedStartAt)}–{taskTimeLabel(current.recommendedEndAt)}</p></div><a className="btn btn-primary" href="/#home">홈으로 돌아가기</a></section>}
-      {task.status === 'SCHEDULED' && current?.status !== 'SYNCED' && !busy && !reading && <section className="card card-pad sync-recovery" aria-label="Calendar 동기화 복구"><h2>{current?.status === 'SYNC_FAILED' ? 'Calendar 동기화에 실패했어요' : 'Calendar 등록 결과를 확인해야 해요'}</h2><p>내부 일정은 확정되어 있어요. 다른 후보를 등록하거나 새로 추천받아 우회하지 않아요.</p>
+      {current?.status === 'CANCEL_PENDING' && <p role="status">취소 결과는 <a href="/#home">홈의 확정된 일정</a>에서 다시 확인할 수 있어요.</p>}
+      {task.status === 'SCHEDULED' && current?.status !== 'SYNCED' && current?.status !== 'CANCEL_PENDING' && !busy && !reading && <section className="card card-pad sync-recovery" aria-label="Calendar 동기화 복구"><h2>{current?.status === 'SYNC_FAILED' ? 'Calendar 동기화에 실패했어요' : 'Calendar 등록 결과를 확인해야 해요'}</h2><p>내부 일정은 확정되어 있어요. 다른 후보를 등록하거나 새로 추천받아 우회하지 않아요.</p>
         {current?.syncRetryable && ['SELECTED', 'SYNC_FAILED'].includes(current.status) && !registrationFailure?.manual ? <><p>같은 후보로 기존 이벤트를 확인하고 안전하게 복구할 수 있어요.</p><button type="button" className="btn btn-primary" onClick={() => submit(current, true)} disabled={busy || reading || calendar.data !== true}>Calendar 동기화 다시 시도</button></> : <p>자동으로 재시도할 수 없는 상태예요. Google Calendar의 실제 일정과 저장된 상태를 확인해 주세요.</p>}
         <button type="button" className="btn btn-secondary" onClick={refresh} disabled={gate.pending || generation.pending || taskQuery.loading || history.loading}>등록 상태 다시 확인</button>
       </section>}
