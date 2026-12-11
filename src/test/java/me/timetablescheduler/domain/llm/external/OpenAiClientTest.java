@@ -89,7 +89,7 @@ class OpenAiClientTest {
 			.andRespond(withSuccess(응답_본문_감싸기("""
 				{"title":"과제","category":"ASSIGNMENT","durationMinutes":90,
 				 "preferredDate":"2026-10-20","preferredTimeRange":"AFTERNOON","priority":"HIGH",
-				 "excludedDaysOfWeek":["FRIDAY", "SUNDAY"]}
+				 "excludedDaysOfWeek":["FRIDAY", "SUNDAY"],"scopedExclusions":[]}
 				"""), MediaType.APPLICATION_JSON));
 		var result = client.parseTask("금요일과 일요일은 빼고 화요일 오후 과제 90분");
 		assertThat(result.excludedDaysOfWeek()).containsExactlyInAnyOrder(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SUNDAY);
@@ -138,7 +138,7 @@ class OpenAiClientTest {
 				 "preferredDate":null,"preferredDayOfWeek":"MONDAY","preferredDateRange":null,
 				 "preferredTimeRange":"LUNCH","deadline":null,"priority":null,"description":null,
 				 "dateRequired":false,"timeRequired":false,"preferredStartTime":null,"clarificationReason":null,
-				 "excludedDaysOfWeek":[]}
+				 "excludedDaysOfWeek":[],"scopedExclusions":[]}
 				"""), MediaType.APPLICATION_JSON));
 		var service = new me.timetablescheduler.domain.llm.service.LlmParsingService(client, advancing);
 		var result = service.parseTask(new me.timetablescheduler.domain.llm.dto.LlmParseRequest("다음 주 월요일 점심에 공부 1시간"));

@@ -15,11 +15,13 @@ import me.timetablescheduler.auth.jwt.JwtTokenService;
 import me.timetablescheduler.domain.calendar.CalendarService;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScopedExclusion;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.preference.Preference;
 import me.timetablescheduler.domain.preference.PreferenceRepository;
 import me.timetablescheduler.domain.preference.type.DeadlineTiming;
 import me.timetablescheduler.domain.preference.type.ScheduleDensity;
+import me.timetablescheduler.domain.recommendation.policy.BusyBlock;
 import me.timetablescheduler.domain.recommendation.service.RecommendationService;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.recommendation.type.RecommendationMatchType;
@@ -65,6 +67,110 @@ class LlmNaturalLanguageIntegrationTest {
         preferences.save(Preference.create(user, PreferredTimeRange.ANYTIME, LocalTime.of(9, 0), LocalTime.of(22, 0),
             0, ScheduleDensity.BALANCED, DeadlineTiming.BALANCED));
         when(calendar.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.of());
+    }
+
+    @Test
+    void 이번_주말만_제외한_날짜는_HTTP_응답과_주가_바뀐_뒤_재추천에도_유지된다() throws Exception {
+        String source = "이번 주말만 빼고 공부 1시간";
+        var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, null, null, null,
+            null, null, null, source, false, false, null, null, null, null, Set.of(),
+            List.of(new ScopedExclusion(
+                ScopedExclusion.Scope.THIS_WEEK,
+                List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), null)), Set.of());
+        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+
+        String body = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.excludedDaysOfWeek").isEmpty())
+            .andExpect(jsonPath("$.excludedDates", org.hamcrest.Matchers.containsInAnyOrder("2026-10-24", "2026-10-25")))
+            .andReturn().getResponse().getContentAsString();
+        long taskId = mapper.readTree(body).path("id").longValue();
+        var initial = recommendations.recommend(user.getId(), taskId);
+        assertThat(initial.recommendations()).isNotEmpty().allSatisfy(candidate ->
+            assertThat(candidate.recommendedStartAt().toLocalDate())
+                .isNotIn(LocalDate.of(2026, 10, 24), LocalDate.of(2026, 10, 25)));
+        when(clock.instant()).thenReturn(Instant.parse("2026-10-26T01:00:00Z"));
+
+        mvc.perform(get("/tasks/{id}", taskId).header("Authorization", 토큰()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.excludedDates", org.hamcrest.Matchers.containsInAnyOrder("2026-10-24", "2026-10-25")));
+        assertThat(recommendations.recommend(user.getId(), taskId).recommendations()).isNotEmpty();
+        verify(client, times(1)).parseTask(source, LocalDate.of(2026, 10, 19));
+    }
+
+    @Test
+    void 다다음_주말_이틀만_저장하고_나중에_같은_과제를_재추천해도_그_날짜만_빠진다() throws Exception {
+        String source = "다다음 주말은 피해서 과제 2시간 잡아줘";
+        LocalDate saturday = LocalDate.of(2026, 11, 7);
+        LocalDate sunday = saturday.plusDays(1);
+        var raw = new ParsedTaskResponse("과제", TaskCategory.ASSIGNMENT, 120, null, null, null,
+            null, null, null, source, false, false, null, null, null, null, Set.of(), List.of(
+                new ScopedExclusion(ScopedExclusion.Scope.DATE, List.of(), saturday),
+                new ScopedExclusion(ScopedExclusion.Scope.DATE, List.of(), sunday)), Set.of());
+        when(client.parseTask(source, LocalDate.of(2026, 10, 19))).thenReturn(raw);
+        String body = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.durationMinutes").value(120))
+            .andExpect(jsonPath("$.excludedDaysOfWeek").isEmpty())
+            .andExpect(jsonPath("$.preferredStartDate").isEmpty())
+            .andExpect(jsonPath("$.preferredEndDate").isEmpty())
+            .andExpect(jsonPath("$.deadline").isEmpty())
+            .andReturn().getResponse().getContentAsString();
+        long taskId = mapper.readTree(body).path("id").longValue();
+        var first = recommendations.recommend(user.getId(), taskId);
+        assertThat(first.recommendations()).isNotEmpty();
+        verify(calendar).getCalendarBusyBlocksOrEmpty(user.getId(), LocalDate.of(2026, 10, 19).atStartOfDay(),
+            LocalDate.of(2026, 11, 2).atStartOfDay());
+
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-02T01:00:00Z"));
+        mvc.perform(get("/tasks/{id}", taskId).header("Authorization", 토큰()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.excludedDates", org.hamcrest.Matchers.containsInAnyOrder("2026-11-07", "2026-11-08")));
+        // 11/2~15 중 제외한 주말에만 자리가 있으면 추천할 수 없다.
+        var beforeWeekend = new BusyBlock(LocalDate.of(2026, 11, 2).atStartOfDay(), saturday.atStartOfDay());
+        var afterWeekend = new BusyBlock(sunday.plusDays(1).atStartOfDay(), LocalDate.of(2026, 11, 16).atStartOfDay());
+        when(calendar.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.of(beforeWeekend, afterWeekend));
+        assertThat(recommendations.recommend(user.getId(), taskId).recommendations()).isEmpty();
+
+        // 다음 토·일도 비워 두면 그 주말은 실제 후보로 복원된다.
+        when(calendar.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.of(beforeWeekend,
+            new BusyBlock(sunday.plusDays(1).atStartOfDay(), saturday.plusWeeks(1).atStartOfDay())));
+        assertThat(recommendations.recommend(user.getId(), taskId).recommendations()).isNotEmpty().allSatisfy(candidate ->
+            assertThat(candidate.recommendedStartAt().toLocalDate()).isIn(saturday.plusWeeks(1), sunday.plusWeeks(1)));
+        verify(client, only()).parseTask(source, LocalDate.of(2026, 10, 19));
+    }
+
+    @Test
+    void 이전에_거절된_실측_요청_아홉_건의_제외_날짜를_한_번의_분석으로_저장한다() throws Exception {
+        try (var input = getClass().getResourceAsStream("/llm/date-exclusion-replay.json")) {
+            var cases = mapper.readTree(input);
+            assertThat(cases.size()).isEqualTo(9);
+            for (var row : cases) {
+                String source = row.get("text").asString();
+                var at = OffsetDateTime.parse(row.get("requestedAt").asString());
+                var raw = mapper.treeToValue(row.get("raw"), ParsedTaskResponse.class);
+                when(clock.instant()).thenReturn(at.toInstant());
+                String token = 토큰();
+                when(client.parseTask(source, at.toLocalDate())).thenReturn(raw);
+
+                var response = mvc.perform(post("/tasks/natural-language").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+                long id = mapper.readTree(response.getContentAsString()).get("id").longValue();
+                var saved = mvc.perform(get("/tasks/{id}", id).header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.excludedDaysOfWeek").isEmpty())
+                    .andExpect(jsonPath("$.durationMinutes").value(120)).andReturn().getResponse();
+                var dates = mapper.readTree(saved.getContentAsString()).get("excludedDates");
+                assertThat(dates.values()).as(row.get("id").asString())
+                    .containsExactlyInAnyOrderElementsOf(row.get("expectedDates").values());
+                verify(client).parseTask(source, at.toLocalDate());
+            }
+        }
+        verifyNoMoreInteractions(client);
+        verifyNoInteractions(calendar);
+        assertThat(recommendationRepository.findAll()).noneMatch(c -> c.getUser().getId().equals(user.getId()));
     }
 
     @ParameterizedTest
@@ -239,7 +345,7 @@ class LlmNaturalLanguageIntegrationTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "7시에만 과제할 수 있어|AM_PM_REQUIRED",
-        "이번 주말만 빼고 과제 1시간|SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED"
+        "시험 기간 주말만 빼고 과제 1시간|SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED"
     })
     void 현재_검사로_확인한_오전_오후_누락과_특정_기간_제외를_구분한다(String source, String reasonCode)
         throws Exception {
@@ -291,24 +397,18 @@ class LlmNaturalLanguageIntegrationTest {
             .andExpect(jsonPath("$.excludedDaysOfWeek", org.hamcrest.Matchers.containsInAnyOrder("SATURDAY", "SUNDAY")));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-        "주말빼고 영어공부를 4시간씩 하고 싶어", "주말을 제외하고 영어공부 4시간",
-        "주말에는 말고 공부 1시간", "평일 빼고 독서 1시간",
-        "“주말 빼고” 공부 1시간", "주말 빼고 “영어 문법” 독서 1시간"
-    })
-    void 제외조건이_유실된_성공응답은_저장과_추천에_진입하지_않는다(String source) throws Exception {
+    @Test
+    void 모델이_명시한_제외를_놓치면_저장된_빈_목록에서도_그_한계가_드러난다() throws Exception {
+        String source = "주말 빼고 영어공부 4시간";
         var raw = new ParsedTaskResponse("영어공부", TaskCategory.STUDY, 240, null, null, null,
-            null, null, null, "영어공부 4시간", false, false, null, null);
+            null, null, null, source, false, false, null, null);
         when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("LLM_CLARIFICATION_REQUIRED"))
-            .andExpect(jsonPath("$.reasonCode").doesNotHaveJsonPath());
-        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
-        assertThat(recommendationRepository.findAll()).noneMatch(candidate -> candidate.getUser().getId().equals(user.getId()));
-        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.excludedDaysOfWeek").isEmpty())
+            .andExpect(jsonPath("$.excludedDates").isEmpty());
+        verify(client, only()).parseTask(eq(source), any(LocalDate.class));
         verifyNoInteractions(calendar);
     }
 

@@ -268,6 +268,21 @@ class RecommendationSyncIntegrationTest {
 	}
 
 	@Test
+	void 제외_날짜가_저장된_Task도_응답_유실_후_동일_이벤트를_복구한다() {
+		task = tasks.save(Task.create(user, "영어 공부", TaskCategory.STUDY, 60, DATE, null, null, null,
+			null, null, TaskPriority.NORMAL, "제외 날짜가 있는 요청", true, false, null,
+			Set.of(), Set.of(DATE.plusDays(1))));
+		var candidate = 실패한_예약_생성();
+		when(clock.instant()).thenReturn(START.plusHours(2).atZone(SEOUL).toInstant());
+		when(google.hasMatchingEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any())).thenReturn(true);
+
+		assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+		assertThat(저장된_후보_조회(candidate).getGoogleEventId()).isEqualTo("abcde");
+		verify(google, never()).getBusyBlocks(anyString(), anyString(), any(), any());
+		verify(google, never()).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+	}
+
+	@Test
 	void 기존_이벤트는_시작_후에도_자신의_FreeBusy와_충돌하지_않고_복구할_수_있다() {
 		var candidate = 실패한_예약_생성();
 		when(clock.instant()).thenReturn(START.plusHours(2).atZone(SEOUL).toInstant());

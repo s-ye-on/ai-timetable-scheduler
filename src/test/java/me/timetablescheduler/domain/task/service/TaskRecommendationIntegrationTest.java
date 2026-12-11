@@ -123,6 +123,41 @@ class TaskRecommendationIntegrationTest {
 	}
 
 	@Test
+	void 기존_H2에_제외_날짜_마이그레이션을_반복해도_Task와_저장한_날짜가_보존된다() throws Exception {
+		try (var connection = java.sql.DriverManager.getConnection("jdbc:h2:mem:scoped-exclusion-migration;MODE=MySQL");
+			var statement = connection.createStatement()) {
+			statement.execute("CREATE TABLE task (id BIGINT PRIMARY KEY)");
+			statement.execute("INSERT INTO task VALUES (42)");
+			var migration = new org.springframework.core.io.ClassPathResource("db/migration/add-task-excluded-date.sql");
+			org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection, migration);
+			statement.execute("INSERT INTO task_excluded_date VALUES (42, DATE '2026-10-24')");
+			org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection, migration);
+			try (var rows = statement.executeQuery("SELECT excluded_date FROM task_excluded_date JOIN task ON task_id = id")) {
+				assertThat(rows.next()).isTrue();
+				assertThat(rows.getObject(1, LocalDate.class)).isEqualTo(LocalDate.of(2026, 10, 24));
+				assertThat(rows.next()).isFalse();
+			}
+		}
+	}
+
+	@Test
+	void 제외_날짜_수정은_후보를_만료하고_생략과_해제를_구분한다() {
+		var proposed = 후보_생성(task, RecommendationStatus.PROPOSED);
+		var dates = Set.of(DATE.plusDays(1));
+		assertThat(taskService.update(task.getId(), 제외_날짜_수정(dates), user.getId()).excludedDates()).isEqualTo(dates);
+		상태_검증(proposed, RecommendationStatus.EXPIRED);
+		assertThat(taskService.read(task.getId(), user.getId()).excludedDates()).isEqualTo(dates);
+		assertThat(taskService.update(task.getId(), 제외_날짜_수정(null), user.getId()).excludedDates()).isEqualTo(dates);
+		assertThat(taskService.update(task.getId(), 제외_날짜_수정(Set.of()), user.getId()).excludedDates()).isEmpty();
+		assertThat(taskService.read(task.getId(), user.getId()).excludedDates()).isEmpty();
+	}
+
+	private TaskRequest.Update 제외_날짜_수정(Set<LocalDate> dates) {
+		return new TaskRequest.Update("과제", TaskCategory.ASSIGNMENT, 60, DATE, null, null, null, null,
+			false, false, null, false, null, TaskPriority.NORMAL, "날짜 제외", null, dates);
+	}
+
+	@Test
 	void 필수_날짜를_제외하는_수정은_할_일과_기존_후보를_보존한다() {
 		var proposed = 후보_생성(task, RecommendationStatus.PROPOSED);
 		assertThatThrownBy(() -> taskService.update(task.getId(),

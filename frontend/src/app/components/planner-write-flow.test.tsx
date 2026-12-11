@@ -45,7 +45,7 @@ it.each([
 it.each([
   ['REQUIRED_DATE_EXCLUDED', '분석한 필수 날짜나 요일이 제외 조건과 겹쳐요.'],
   ['AM_PM_REQUIRED', '요청하신 시각이 오전인지 오후인지 알려주세요.'],
-  ['SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED', '특정 날짜나 주에만 요일을 제외하는 조건은 아직 지원하지 않아요.'],
+  ['SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED', '그 범위의 날짜 제외는 아직 지원하지 않아요.'],
   ['UNKNOWN_REASON', '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],
   ['constructor', '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],
   [42, '계획할 활동이나 날짜·시간 조건을 확인해 주세요.'],

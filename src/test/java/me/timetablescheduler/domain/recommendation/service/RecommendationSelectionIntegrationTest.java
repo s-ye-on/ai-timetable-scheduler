@@ -117,6 +117,14 @@ class RecommendationSelectionIntegrationTest {
 	}
 
 	@Test
+	void 저장된_제외_날짜의_후보는_최종_확정과_Google_등록을_차단한다() {
+		var constrained = tasks.save(Task.create(user, "공부", TaskCategory.STUDY, 60,
+			null, null, null, null, null, null, TaskPriority.NORMAL, null, false, false, null,
+			Set.of(), Set.of(DATE)));
+		선택_불가_검증(후보_생성(constrained, START));
+	}
+
+	@Test
 	void 추가된_수업과_충돌하면_저장된_상태를_변경하지_않고_선택을_차단한다() {
 		var candidate = 후보_생성(task, START);
 		timetable.save(TimetableSlot.create(user, "새 수업", DATE.getDayOfWeek(), "강의실", LocalTime.of(10, 30), LocalTime.of(11, 30)));

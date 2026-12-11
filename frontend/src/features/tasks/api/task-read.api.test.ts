@@ -46,6 +46,20 @@ describe('Task_조회_계약', () => {
       await expect(new TaskReadApi({ authenticatedRequest: request }).read(2)).rejects.toThrow();
     },
   );
+  it('제외_날짜를_보존하고_이전_응답의_필드_생략은_빈_배열로_읽는다', async () => {
+    const { excludedDates: _excluded, ...legacy } = fixtureTask(2);
+    const dates = ['2026-10-24', '2026-10-25'];
+    const request = vi.fn().mockResolvedValueOnce({ ...legacy, excludedDates: dates }).mockResolvedValueOnce(legacy);
+    const api = new TaskReadApi({ authenticatedRequest: request });
+    expect((await api.read(2)).excludedDates).toEqual(dates);
+    expect((await api.read(2)).excludedDates).toEqual([]);
+  });
+  it.each([null, '2026-10-24', ['2026-02-30'], ['2026-10-24', '2026-10-24']])(
+    '잘못된_제외_날짜_응답을_빈_조건으로_처리하지_않는다_%j', async (excludedDates) => {
+      const request = vi.fn().mockResolvedValue({ ...fixtureTask(2), excludedDates });
+      await expect(new TaskReadApi({ authenticatedRequest: request }).read(2)).rejects.toThrow();
+    },
+  );
   it.each([null, {}, [{ ...fixtureTask(1), status: 'confirmed' }], [{ ...fixtureTask(1), preferredDate: '2026-02-30' }]])('잘못된_목록은_빈_목록으로_위장하지_않는다_%j', async (value) => {
     await expect(new TaskReadApi({ authenticatedRequest: vi.fn().mockResolvedValue(value) }).list()).rejects.toThrow();
   });

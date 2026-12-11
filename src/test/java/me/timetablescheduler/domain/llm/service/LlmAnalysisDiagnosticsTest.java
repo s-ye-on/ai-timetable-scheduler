@@ -80,7 +80,7 @@ class LlmAnalysisDiagnosticsTest {
     @Test
     void 기간이_지정된_요일_제외는_원문_검사에서_기존_세부_사유를_남긴다(CapturedOutput output) {
         모델_응답(활동_JSON());
-        실패_확인("이번 주말만 빼고 " + INPUT, "SOURCE_VALIDATION",
+        실패_확인("시험 기간 주말만 빼고 " + INPUT, "SOURCE_VALIDATION",
             ExceptionCode.LLM_CLARIFICATION_REQUIRED, "SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED", output);
     }
 
@@ -88,7 +88,7 @@ class LlmAnalysisDiagnosticsTest {
     void 필수_토요일과_주말_제외가_충돌하면_확인_사유_원문을_남기지_않는다(CapturedOutput output) {
         모델_응답(mapper.writeValueAsString(Map.of("title", MODEL_TEXT, "category", "PERSONAL",
             "preferredDayOfWeek", "SATURDAY", "dateRequired", true, "timeRequired", false,
-            "excludedDaysOfWeek", List.of("SATURDAY", "SUNDAY"), "clarificationReason", "모델질문표식")));
+            "excludedDaysOfWeek", List.of("SATURDAY", "SUNDAY"), "scopedExclusions", List.of(), "clarificationReason", "모델질문표식")));
         실패_확인("토요일에만 가능하고 주말은 빼고 " + INPUT, "SOURCE_VALIDATION",
             ExceptionCode.LLM_CLARIFICATION_REQUIRED, "REQUIRED_DATE_EXCLUDED", output);
         assertThat(output.getAll()).doesNotContain("모델질문표식");
@@ -128,7 +128,7 @@ class LlmAnalysisDiagnosticsTest {
 
     private String 활동_JSON() {
         return mapper.writeValueAsString(Map.of("title", MODEL_TEXT, "category", "PERSONAL",
-            "dateRequired", false, "timeRequired", false, "excludedDaysOfWeek", List.of()));
+            "dateRequired", false, "timeRequired", false, "excludedDaysOfWeek", List.of(), "scopedExclusions", List.of()));
     }
 
     private void 모델_응답(String text) {

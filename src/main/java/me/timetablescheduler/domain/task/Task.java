@@ -27,7 +27,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
-import me.timetablescheduler.domain.task.type.ExcludedWeekdays;
+import me.timetablescheduler.domain.task.type.DateExclusions;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.domain.task.type.TaskStatus;
@@ -74,6 +74,20 @@ public class Task {
 
 	public Set<DayOfWeek> getExcludedDaysOfWeek() {
 		return Set.copyOf(excludedDaysOfWeek);
+	}
+
+	@ElementCollection
+	@CollectionTable(name = "task_excluded_date", joinColumns = @JoinColumn(name = "task_id"))
+	@Column(name = "excluded_date", nullable = false)
+	@BatchSize(size = 32)
+	private Set<LocalDate> excludedDates = new HashSet<>();
+
+	public Set<LocalDate> getExcludedDates() {
+		return Set.copyOf(excludedDates);
+	}
+
+	public boolean isDateExcluded(LocalDate date) {
+		return DateExclusions.excludes(excludedDaysOfWeek, excludedDates, date);
 	}
 
 	private LocalDate preferredStartDate;
@@ -134,7 +148,8 @@ public class Task {
 		Boolean dateRequired,
 		Boolean timeRequired,
 		LocalTime preferredStartTime,
-		Set<DayOfWeek> excludedDaysOfWeek
+		Set<DayOfWeek> excludedDaysOfWeek,
+		Set<LocalDate> excludedDates
 	) {
 		validateRequiredFields(user, title, category, durationMinutes, priority);
 		validateDuration(durationMinutes);
@@ -149,7 +164,7 @@ public class Task {
 		);
 
 		validateIntentBounds(preferredDate, preferredDayOfWeek, preferredStartDate, preferredEndDate, deadline, dateRequired);
-		applyExcludedWeekdays(excludedDaysOfWeek, preferredDate, preferredDayOfWeek, preferredStartDate,
+		applyDateExclusions(excludedDaysOfWeek, excludedDates, preferredDate, preferredDayOfWeek, preferredStartDate,
 			preferredEndDate, deadline, dateRequired);
 
 		this.user = user;
@@ -245,6 +260,30 @@ public class Task {
 		LocalTime preferredStartTime,
 		Set<DayOfWeek> excludedDaysOfWeek
 	) {
+		return create(user, title, category, durationMinutes, preferredDate, preferredDayOfWeek,
+			preferredStartDate, preferredEndDate, preferredTimeRange, deadline, priority, description,
+			dateRequired, timeRequired, preferredStartTime, excludedDaysOfWeek, Set.of());
+	}
+
+	public static Task create(
+		User user,
+		String title,
+		TaskCategory category,
+		Integer durationMinutes,
+		LocalDate preferredDate,
+		DayOfWeek preferredDayOfWeek,
+		LocalDate preferredStartDate,
+		LocalDate preferredEndDate,
+		PreferredTimeRange preferredTimeRange,
+		LocalDate deadline,
+		TaskPriority priority,
+		String description,
+		Boolean dateRequired,
+		Boolean timeRequired,
+		LocalTime preferredStartTime,
+		Set<DayOfWeek> excludedDaysOfWeek,
+		Set<LocalDate> excludedDates
+	) {
 		return new Task(
 			user,
 			title,
@@ -261,7 +300,8 @@ public class Task {
 			dateRequired,
 			timeRequired,
 			preferredStartTime,
-			excludedDaysOfWeek
+			excludedDaysOfWeek,
+			excludedDates
 		);
 	}
 
@@ -334,6 +374,29 @@ public class Task {
 		LocalTime preferredStartTime,
 		Set<DayOfWeek> excludedDaysOfWeek
 	) {
+		updateDetails(title, category, durationMinutes, preferredDate, preferredDayOfWeek,
+			preferredStartDate, preferredEndDate, preferredTimeRange, deadline, priority, description,
+			dateRequired, timeRequired, preferredStartTime, excludedDaysOfWeek, getExcludedDates());
+	}
+
+	public void updateDetails(
+		String title,
+		TaskCategory category,
+		Integer durationMinutes,
+		LocalDate preferredDate,
+		DayOfWeek preferredDayOfWeek,
+		LocalDate preferredStartDate,
+		LocalDate preferredEndDate,
+		PreferredTimeRange preferredTimeRange,
+		LocalDate deadline,
+		TaskPriority priority,
+		String description,
+		Boolean dateRequired,
+		Boolean timeRequired,
+		LocalTime preferredStartTime,
+		Set<DayOfWeek> excludedDaysOfWeek,
+		Set<LocalDate> excludedDates
+	) {
 		validateStatus(TaskStatus.UNSCHEDULED);
 		validateRequiredFields(this.user, title, category, durationMinutes, priority);
 		validateDuration(durationMinutes);
@@ -348,7 +411,7 @@ public class Task {
 		);
 
 		validateIntentBounds(preferredDate, preferredDayOfWeek, preferredStartDate, preferredEndDate, deadline, dateRequired);
-		applyExcludedWeekdays(excludedDaysOfWeek, preferredDate, preferredDayOfWeek, preferredStartDate,
+		applyDateExclusions(excludedDaysOfWeek, excludedDates, preferredDate, preferredDayOfWeek, preferredStartDate,
 			preferredEndDate, deadline, dateRequired);
 
 		this.title = title;
@@ -499,16 +562,20 @@ public class Task {
 		}
 	}
 
-	private void applyExcludedWeekdays(Set<DayOfWeek> excludedDaysOfWeek, LocalDate preferredDate,
+	private void applyDateExclusions(Set<DayOfWeek> excludedDaysOfWeek, Set<LocalDate> excludedDates,
+		LocalDate preferredDate,
 		DayOfWeek preferredDayOfWeek, LocalDate preferredStartDate, LocalDate preferredEndDate,
 		LocalDate deadline, Boolean dateRequired) {
 		if (excludedDaysOfWeek == null || excludedDaysOfWeek.stream().anyMatch(Objects::isNull)
-			|| ExcludedWeekdays.conflicts(excludedDaysOfWeek, preferredDate, preferredDayOfWeek,
+			|| excludedDates == null || excludedDates.stream().anyMatch(Objects::isNull)
+			|| DateExclusions.conflicts(excludedDaysOfWeek, excludedDates, preferredDate, preferredDayOfWeek,
 				preferredStartDate, preferredEndDate, deadline, dateRequired)) {
 			throw new TaskException(ExceptionCode.INVALID_TASK);
 		}
 		this.excludedDaysOfWeek.clear();
 		this.excludedDaysOfWeek.addAll(excludedDaysOfWeek);
+		this.excludedDates.clear();
+		this.excludedDates.addAll(excludedDates);
 	}
 
 	private void validateScheduleTime(LocalDateTime scheduledStartAt, LocalDateTime scheduledEndAt) {
@@ -516,7 +583,7 @@ public class Task {
 			throw new TaskException(ExceptionCode.INVALID_TASK_SCHEDULE_TIME);
 		}
 
-		if (excludedDaysOfWeek.contains(scheduledStartAt.getDayOfWeek())
+		if (isDateExcluded(scheduledStartAt.toLocalDate())
 			|| Duration.between(scheduledStartAt, scheduledEndAt).toMinutes() != durationMinutes) {
 			throw new TaskException(ExceptionCode.INVALID_TASK_SCHEDULE_TIME);
 		}

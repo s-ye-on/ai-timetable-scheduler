@@ -1,13 +1,10 @@
 package me.timetablescheduler.domain.llm.service;
 
-import java.util.EnumSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.time.Clock;
-import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -18,7 +15,7 @@ import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
-import me.timetablescheduler.domain.task.type.ExcludedWeekdays;
+import me.timetablescheduler.domain.task.type.DateExclusions;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.LlmException;
@@ -34,27 +31,17 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class LlmParsingService {
 	// 프롬프트·응답 계약 또는 Java 해석 정책을 변경할 때 함께 올린다.
-	private static final int ANALYSIS_VERSION = 1;
+	private static final int ANALYSIS_VERSION = 4;
 	private enum AnalysisStage { INPUT, OPENAI_CALL, MODEL_RESPONSE, SOURCE_VALIDATION, NORMALIZATION, FINAL_VALIDATION }
 
 	private static final int TIME_SLOT_MINUTES = 30;
 	private static final int DEFAULT_DURATION_MINUTES = 60; // 소요 시간 없을 때 기본값
 	private static final int TASK_TITLE_MAX_LENGTH = 100;
 	private static final int TASK_DESCRIPTION_MAX_LENGTH = 500;
-	private static final String DAY_GROUP = "(?:주말|평일|[월화수목금토일]요일)";
-	private static final String DATED_DAY = "(?:(?:\\d{4}\\s*년\\s*)?(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일"
-		+ "|\\d{1,4}[-./]\\d{1,2}(?:[-./]\\d{1,2})?)";
-	private static final Pattern WEEKDAY_EXCLUSION = Pattern.compile(
-		"(?<![가-힣])(?<scope>(?:이번|다다음|다음|지난|저번)\\s*(?:주\\s*)?"
-			+ "|(?:오늘|내일|모레|어제|" + DATED_DAY + ")(?:과|와)?\\s*)?"
-			+ "(?<days>" + DAY_GROUP + "(?:\\s*(?:과|와|및|[,·/])\\s*" + DAY_GROUP + ")*)"
-			+ "(?:에는|에만|은|는|을|를|에|만)?\\s*"
-			+ "(?:제외(?:하고|한|해\\s*줘|해|하면)?|빼고|빼\\s*줘|말고)(?=\\s|[,，.!?\"'”’]|$)");
-	private static final Pattern EXCLUDED_DAY_GROUPS = Pattern.compile(DAY_GROUP);
-
 	private final OpenAiClient openAiClient;
 	private final Clock clock;
 	private final LlmTemporalNormalizer temporalNormalizer = new LlmTemporalNormalizer();
+	private final LlmDateExclusionValidator exclusionValidator = new LlmDateExclusionValidator();
 
 	public ParsedTaskResponse parseTask(LlmParseRequest request) {
 		long started = System.nanoTime();
@@ -74,15 +61,17 @@ public class LlmParsingService {
 			stage = AnalysisStage.SOURCE_VALIDATION;
 			validateTitle(parsed);
 			temporalNormalizer.validateSupportedRequest(request.message());
-			String schedulingSource = validateWeekdayExclusions(request.message(), parsed.excludedDaysOfWeek());
+			var exclusions = exclusionValidator.verify(request.message(), parsed, requestedAt.toLocalDate());
+			String schedulingSource = exclusions.schedulingSource();
+			parsed = parsed.withExcludedDates(exclusions.dates());
 			validateSourceIntent(schedulingSource, parsed);
-			validateClarification(parsed, schedulingSource, requestedAt);
+			validateClarification(parsed, exclusions, requestedAt);
 			validateDateCondition(parsed);
 			validateDateRange(parsed.preferredDateRange());
 
 			stage = AnalysisStage.NORMALIZATION;
-			ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, schedulingSource, requestedAt);
-			ParsedTaskResponse normalized = normalize(temporal, request.message());
+			ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, exclusions, requestedAt);
+			ParsedTaskResponse normalized = normalize(temporal, request.message()).withExcludedDates(exclusions.dates());
 			stage = AnalysisStage.FINAL_VALIDATION;
 			validate(normalized);
 			validateSourceIntent(schedulingSource, normalized);
@@ -111,13 +100,13 @@ public class LlmParsingService {
 		validateDateRange(response.preferredDateRange());
 		validateIntentCondition(response);
 		DateRange range = response.preferredDateRange();
-		if (ExcludedWeekdays.conflicts(response.excludedDaysOfWeek(), response.preferredDate(), response.preferredDayOfWeek(),
+		if (DateExclusions.conflicts(response.excludedDaysOfWeek(), response.excludedDates(), response.preferredDate(), response.preferredDayOfWeek(),
 			range == null ? null : range.startDate(), range == null ? null : range.endDate(), response.deadline(), response.dateRequired())) {
 			throw clarification(hasRequiredDateConflict(response));
 		}
 	}
 
-	private void validateClarification(ParsedTaskResponse response, String source, LocalDateTime requestedAt) {
+	private void validateClarification(ParsedTaskResponse response, LlmDateExclusionValidator.Verified exclusions, LocalDateTime requestedAt) {
 		if (response.clarificationReason() == null || response.clarificationReason().isBlank()) {
 			return;
 		}
@@ -125,7 +114,7 @@ public class LlmParsingService {
 		if (hasRequiredDateConflict(response)) {
 			try {
 				validateDateRange(response.preferredDateRange());
-				confirmedConflict = hasRequiredDateConflict(temporalNormalizer.normalize(response, source, requestedAt));
+				confirmedConflict = hasRequiredDateConflict(temporalNormalizer.normalize(response, exclusions, requestedAt));
 			} catch (LlmException ignored) {
 				// 원문과 추출 결과가 어긋나면 기존 확인 오류를 유지하고 구체적인 사유를 붙이지 않는다.
 			}
@@ -134,11 +123,11 @@ public class LlmParsingService {
 	}
 
 	private boolean hasRequiredDateConflict(ParsedTaskResponse response) {
-		Set<DayOfWeek> excluded = response.excludedDaysOfWeek();
+		var excluded = response.excludedDaysOfWeek();
 		return Boolean.TRUE.equals(response.dateRequired())
-			&& excluded.size() < DayOfWeek.values().length
+			&& excluded.size() < java.time.DayOfWeek.values().length
 			&& (response.preferredDate() == null || response.preferredDayOfWeek() == null)
-			&& ExcludedWeekdays.conflictsWithRequiredDate(excluded, response.preferredDate(),
+			&& DateExclusions.conflictsWithRequiredDate(excluded, response.excludedDates(), response.preferredDate(),
 				response.preferredDayOfWeek(), response.dateRequired());
 	}
 
@@ -246,7 +235,7 @@ public class LlmParsingService {
 				.matcher(source).find()) {
 			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
 		}
-		if (Pattern.compile("(?:요일.{0,8}(?:제외|빼고|말고)|(?:요일|오전|오후|점심|저녁|밤)\\s*(?:또는|혹은)|(?:이번|다음)\\s*주\\s*(?:쯤|정도)|(?:되도록|가능하면)\\s*(?:이번|다음)\\s*주)")
+		if (Pattern.compile("(?:(?:요일|오전|오후|점심|저녁|밤)\\s*(?:또는|혹은)|(?:이번|다음)\\s*주\\s*(?:쯤|정도)|(?:되도록|가능하면)\\s*(?:이번|다음)\\s*주)")
 			.matcher(source).find()) {
 			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
 		}
@@ -291,55 +280,6 @@ public class LlmParsingService {
 				normalizePeriodHour(Integer.parseInt(clockTimes.group(1)), periodBefore(source, clockTimes.start())),
 				Integer.parseInt(clockTimes.group(2)));
 		}
-	}
-
-	/** 명백한 제외 표현을 검증하고 같은 요일을 선호일로 다시 해석하지 않도록 해당 부분을 가린다. */
-	private String validateWeekdayExclusions(String source, Set<DayOfWeek> extracted) {
-		Matcher exclusions = WEEKDAY_EXCLUSION.matcher(source);
-		Set<DayOfWeek> expected = EnumSet.noneOf(DayOfWeek.class);
-		StringBuilder schedulingSource = new StringBuilder(source);
-		while (exclusions.find()) {
-			int start = exclusions.start();
-			int end = exclusions.end();
-			if (!isInsideQuotedActivityTitle(source, start, end)) {
-				// 이번 주말이나 특정 날짜의 제외를 모든 주의 제외로 확대하지 않는다.
-				if (exclusions.group("scope") != null) {
-					throw new LlmException(ReasonCode.SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED);
-				}
-				addExcludedDays(expected, exclusions.group("days"));
-			}
-			schedulingSource.replace(start, end, " ".repeat(end - start));
-		}
-		if (!expected.equals(extracted)) {
-			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
-		}
-		return schedulingSource.toString();
-	}
-
-	private void addExcludedDays(Set<DayOfWeek> expected, String expression) {
-		Matcher groups = EXCLUDED_DAY_GROUPS.matcher(expression);
-		while (groups.find()) {
-			String name = groups.group();
-			switch (name) {
-				case "주말" -> expected.addAll(EnumSet.range(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
-				case "평일" -> expected.addAll(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
-				default -> expected.add(DayOfWeek.of("월화수목금토일".indexOf(name.charAt(0)) + 1));
-			}
-		}
-	}
-
-	/** 독서 활동 앞의 명백한 인용 제목만 제외 검사에서 구분한다. 인용한 제외 조건 자체는 면제하지 않는다. */
-	private boolean isInsideQuotedActivityTitle(String source, int exclusionStart, int exclusionEnd) {
-		Matcher titles = Pattern.compile("(\"[^\"\\r\\n]+\"|“[^”\\r\\n]+”|‘[^’\\r\\n]+’|'[^'\\r\\n]+')\\s*(?:(?:이라는|라는)\\s*)?(?:책\\s*읽기|소설\\s*읽기|독서|읽기)(?=\\s|$)")
-			.matcher(source);
-		while (titles.find()) {
-			int titleEnd = titles.end(1) - 1;
-			if (titles.start(1) < exclusionStart && exclusionEnd < titleEnd
-				&& !source.substring(exclusionEnd, titleEnd).isBlank()) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	private String periodBefore(String source, int offset) {

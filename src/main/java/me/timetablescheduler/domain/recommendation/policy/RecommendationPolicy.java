@@ -131,8 +131,9 @@ public class RecommendationPolicy {
 					reasons.add("요청하신 시작 시각이 이미 지났어요.");
 					continue;
 				}
-			if (task.getExcludedDaysOfWeek().contains(date.getDayOfWeek())) {
-				reasons.add("요청하신 날짜의 요일은 제외 조건에 포함돼 있어요.");
+			if (task.isDateExcluded(date)) {
+				reasons.add(task.getExcludedDates().contains(date) ? "요청하신 날짜는 제외 조건에 포함돼 있어요."
+					: "요청하신 날짜의 요일은 제외 조건에 포함돼 있어요.");
 				continue;
 			}
 				if (!allowedDates.contains(date)) {
@@ -221,6 +222,11 @@ public class RecommendationPolicy {
 	public List<LocalDate> resolveCandidateDates(Task task, LocalDate today) {
 		boolean dateHard = task.getDateRequired() == null || task.getDateRequired();
 		LocalDate requested = task.getPreferredDate();
+		if (requested != null && !dateHard && task.getExcludedDates().contains(requested)
+			&& task.getPreferredStartDate() != null && task.getPreferredEndDate() != null) {
+			// 명시한 허용 기간 안에서는 제외된 선호일보다 앞선 날짜도 후보가 될 수 있다.
+			requested = null;
+		}
 		if (requested != null && dateHard && requested.isBefore(today)) {
 			return List.of();
 		}
@@ -247,9 +253,8 @@ public class RecommendationPolicy {
 		if (task.getPreferredEndDate() != null && last.isAfter(task.getPreferredEndDate())) last = task.getPreferredEndDate();
 		if (task.getDeadline() != null && last.isAfter(task.getDeadline())) last = task.getDeadline();
 		List<LocalDate> dates = new ArrayList<>();
-		var excludedDays = task.getExcludedDaysOfWeek();
 		for (LocalDate date = first; !date.isAfter(last); date = date.plusDays(1)) {
-			if (excludedDays.contains(date.getDayOfWeek())) continue;
+			if (task.isDateExcluded(date)) continue;
 			if (!dateHard || task.getPreferredDayOfWeek() == null || date.getDayOfWeek() == task.getPreferredDayOfWeek()) dates.add(date);
 		}
 		return dates;

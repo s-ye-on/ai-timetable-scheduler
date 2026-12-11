@@ -157,6 +157,17 @@ it('저장한_할_일을_다시_열면_최신_제외_요일을_표시한다', as
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/1')).toHaveLength(2);
 });
 
+it('저장한_일정을_다시_열어도_제외_날짜와_제외_요일을_함께_표시한다', async () => {
+  const task = { ...fixtureTask(1), excludedDates: ['2026-10-25', '2026-10-24'], excludedDaysOfWeek: ['TUESDAY'] as const };
+  const fixture = createTaskFixture([task]);
+  const first = mount('/#planner?taskId=1', fixture);
+  expect(await screen.findByText('2026-10-24 · 2026-10-25')).toBeVisible();
+  first.unmount();
+  mount('/#planner?taskId=1', fixture);
+  expect(await screen.findByText('2026-10-24 · 2026-10-25')).toBeVisible();
+  expect(screen.getByText('화 제외')).toBeVisible();
+});
+
 it('Task_전환과_뒤로가기는_URL의_Task를_다시_복원한다', async () => {
   mount('/#planner', createTaskFixture([fixtureTask(1), fixtureTask(2)])); const user = userEvent.setup();
   await user.click(await screen.findByRole('link', { name: /할 일 1/ })); await screen.findByRole('region', { name: '할 일 1' });

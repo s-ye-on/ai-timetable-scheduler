@@ -20,6 +20,50 @@ class RecommendationRequestIntentTest {
     private final User user = new User("Tester", "intent@example.com", "encodedPassword");
 
     @Test
+    void 이번_주말만_제외하면_다음_주말을_추천하고_일반_주말_제외는_둘_다_차단한다() {
+        var thisWeekend = Set.of(DATE.plusDays(5), DATE.plusDays(6));
+        var everyWeekend = Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
+        var scoped = Task.create(user, "공부", TaskCategory.STUDY, 60, null, null, null, null,
+            null, null, TaskPriority.NORMAL, null, false, false, null, Set.of(), thisWeekend);
+        var general = Task.create(user, "공부", TaskCategory.STUDY, 60, null, null, null, null,
+            null, null, TaskPriority.NORMAL, null, false, false, null, everyWeekend);
+        var preference = Preference.create(user, PreferredTimeRange.ANYTIME, LocalTime.of(9, 0),
+            LocalTime.of(10, 0), 0, ScheduleDensity.BALANCED, DeadlineTiming.BALANCED);
+        var classes = EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY).stream()
+            .map(day -> TimetableSlot.create(user, "수업", day, "강의실", LocalTime.of(9, 0), LocalTime.of(10, 0)))
+            .toList();
+        assertTrue(policy.generateCandidates(general, preference, classes, List.of(), List.of(), NOW).isEmpty());
+        assertEquals(List.of(DATE.plusDays(12), DATE.plusDays(13)),
+            policy.generateCandidates(scoped, preference, classes, List.of(), List.of(), NOW).stream()
+                .map(candidate -> candidate.startAt().toLocalDate()).toList());
+        assertTrue(policy.generateCandidates(scoped, preference, classes, List.of(), List.of(), NOW.plusWeeks(1))
+            .stream().anyMatch(candidate -> candidate.startAt().toLocalDate().equals(DATE.plusDays(12))));
+    }
+
+    @Test
+    void 선호일만_제외한_경우_허용_기간_앞쪽의_날짜를_대안으로_추천한다() {
+        LocalDate excluded = DATE.plusDays(1);
+        var task = Task.create(user, "공부", TaskCategory.STUDY, 60, excluded, null, DATE, excluded,
+            null, null, TaskPriority.NORMAL, null, false, false, null, Set.of(), Set.of(excluded));
+        var preference = 하루_선호_설정_생성();
+        assertEquals(List.of(DATE), policy.resolveCandidateDates(task, DATE));
+        assertTrue(policy.explainOriginalConditionExclusion(task, preference, List.of(), List.of(),
+            List.of(), NOW, true).contains("요청하신 날짜는 제외 조건에 포함돼 있어요."));
+        assertThrows(me.timetablescheduler.global.exception.TaskException.class,
+            () -> task.schedule(excluded.atTime(9, 0), excluded.atTime(10, 0)));
+    }
+
+    @Test
+    void 허용_기간이_없으면_제외된_미래_선호일을_기준으로_탐색한다() {
+        LocalDate preferred = DATE.plusDays(45);
+        var task = Task.create(user, "공부", TaskCategory.STUDY, 60, preferred, null, null, null,
+            null, null, TaskPriority.NORMAL, null, false, false, null, Set.of(), Set.of(preferred));
+        var dates = policy.resolveCandidateDates(task, DATE);
+        assertEquals(preferred.plusDays(1), dates.getFirst());
+        assertEquals(preferred.plusDays(13), dates.getLast());
+    }
+
+    @Test
     void 생성도_자정전_수업에_닿는_최소여유시간을_반영한다() {
         Task task = Task.create(user, "경계 확인", TaskCategory.STUDY, 60,
             DATE, null, null, null, null, null, TaskPriority.NORMAL, "자정 여유시간");

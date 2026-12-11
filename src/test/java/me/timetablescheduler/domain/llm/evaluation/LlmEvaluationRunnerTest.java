@@ -467,7 +467,7 @@ class LlmEvaluationRunnerTest {
         Map<String,Object> failing = runner.evaluate(testCase, 2);
         assertEquals("FAIL", failing.get("rawStatus"));
         assertEquals("FAIL", failing.get("javaStatus"));
-        assertEquals(false, map(failing.get("actualJava")).get("taskCreatable"));
+        assertEquals(true, map(failing.get("actualJava")).get("taskCreatable"));
         assertTrue(list(failing.get("criticalErrors")).contains("excludedDaysOfWeek:EXACT"));
         server.verify();
     }
@@ -485,6 +485,64 @@ class LlmEvaluationRunnerTest {
         server.verify();
     }
 
+    @Test
+    void 기간_한정_제외는_원본_범위와_Java가_계산한_날짜를_각각_채점한다() throws Exception {
+        var cases = list(LlmEvaluationRunner.dataset("scoped-v1").get("cases"));
+        assertEquals(15, cases.size());
+        var testCase = map(cases.get(1));
+        var model = read("""
+            {
+              "title":"공부","category":"STUDY","durationMinutes":60,"preferredDate":null,
+              "preferredDayOfWeek":null,"preferredDateRange":null,"preferredTimeRange":null,
+              "deadline":null,"priority":null,"description":null,"dateRequired":false,
+              "timeRequired":false,"preferredStartTime":null,"clarificationReason":null,
+              "relativeStartMode":null,"startOffsetMinutes":null,"excludedDaysOfWeek":[],
+              "scopedExclusions":[{"scope":"THIS_WEEK","daysOfWeek":["SUNDAY","SATURDAY"],"date":null}]
+            }
+            """);
+        respond(model);
+        var result = runner.evaluate(testCase, 1);
+        assertEquals("PASS", result.get("schemaStatus"));
+        assertEquals("PASS", result.get("rawStatus"));
+        assertEquals("PASS", result.get("javaStatus"));
+        assertEquals(List.of("2026-10-24", "2026-10-25"),
+            map(map(result.get("actualJava")).get("normalized")).get("excludedDates"));
+        server.verify();
+    }
+
+    @Test
+    void 변경된_정책으로_기존_다다음_주말_실측_응답을_재생하고_반복_요청의_차단을_보존한다() throws Exception {
+        var cases = list(LlmEvaluationRunner.dataset("scoped-v2").get("cases"));
+        var previous = list(LlmEvaluationRunner.dataset("scoped-v1").get("cases"));
+        assertEquals(previous.subList(0, 13), cases.subList(0, 13));
+        assertEquals(previous.get(14), cases.get(14));
+        // 2026-12-11 실측에서 받은 두 JSON을 고정해 외부 호출 없이 다시 처리한다.
+        var s14 = read("""
+            {"title":"과제","category":"ASSIGNMENT","durationMinutes":120,"preferredDate":null,"preferredDayOfWeek":null,
+             "preferredDateRange":null,"preferredTimeRange":null,"dateRequired":false,"timeRequired":false,
+             "preferredStartTime":null,"clarificationReason":null,"relativeStartMode":null,"startOffsetMinutes":null,
+             "deadline":null,"priority":null,"description":"다다음 주말만 빼고 과제 2시간 잡아줘","excludedDaysOfWeek":[],
+             "scopedExclusions":[{"date":"2026-11-07","daysOfWeek":[],"scope":"DATE"},{"date":"2026-11-08","daysOfWeek":[],"scope":"DATE"}]}
+            """);
+        var s15 = read("""
+            {"title":"영어 공부","category":"STUDY","durationMinutes":60,"preferredDate":null,"preferredDayOfWeek":null,
+             "preferredDateRange":null,"preferredTimeRange":null,"dateRequired":false,"timeRequired":false,"preferredStartTime":null,
+             "clarificationReason":"매일 반복하는 일정은 현재 지원하지 않아요. 반복하지 않는 일정으로 요청해 주세요.",
+             "relativeStartMode":null,"startOffsetMinutes":null,"deadline":null,"priority":null,
+             "description":"매일 이번 주말만 빼고 영어 공부 1시간 잡아줘","excludedDaysOfWeek":[],
+             "scopedExclusions":[{"date":null,"daysOfWeek":["SATURDAY","SUNDAY"],"scope":"THIS_WEEK"}]}
+            """);
+        respond(s14);
+        respond(s15);
+        var single = runner.evaluate(map(cases.get(13)), 1);
+        assertEquals("PASS", single.get("rawStatus"));
+        assertEquals("PASS", single.get("javaStatus"));
+        var repeating = runner.evaluate(map(cases.get(14)), 1);
+        assertEquals("PASS", repeating.get("javaStatus"));
+        assertEquals("UNSUPPORTED_LLM_RECURRENCE", map(repeating.get("actualJava")).get("errorCode"));
+        server.verify();
+    }
+
     private Map<String,Object> caseAt(int number) throws IOException {
         return map(list(LlmEvaluationRunner.dataset().get("cases")).get(number-1));
     }
@@ -492,6 +550,7 @@ class LlmEvaluationRunnerTest {
         Map<String,Object> response = new LinkedHashMap<>(map(map(c.get("llmExpected")).get("parsedTaskResponse")));
         // 과거 Golden 원본을 바꾸지 않고 현재 클라이언트의 전송 형식을 사용한다.
         response.putIfAbsent("excludedDaysOfWeek", List.of());
+        response.putIfAbsent("scopedExclusions", List.of());
         return response;
     }
     private void respond(Map<String,Object> raw) {

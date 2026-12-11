@@ -60,8 +60,22 @@ public sealed interface TaskRequest
 		String description,
 
 		@Size(max = 7)
-		Set<@NotNull DayOfWeek> excludedDaysOfWeek
+		Set<@NotNull DayOfWeek> excludedDaysOfWeek,
+
+		Set<@NotNull LocalDate> excludedDates
 	) implements TaskRequest {
+		public Update(
+			String title, TaskCategory category, Integer durationMinutes, LocalDate preferredDate,
+			DayOfWeek preferredDayOfWeek, LocalDate preferredStartDate, LocalDate preferredEndDate,
+			PreferredTimeRange preferredTimeRange, Boolean dateRequired, Boolean timeRequired,
+			LocalTime preferredStartTime, Boolean clearPreferredStartTime, LocalDate deadline,
+			TaskPriority priority, String description, Set<DayOfWeek> excludedDaysOfWeek
+		) {
+			this(title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
+				preferredEndDate, preferredTimeRange, dateRequired, timeRequired, preferredStartTime,
+				clearPreferredStartTime, deadline, priority, description, excludedDaysOfWeek, null);
+		}
+
 		public Update(
 			String title, TaskCategory category, Integer durationMinutes, LocalDate preferredDate,
 			DayOfWeek preferredDayOfWeek, LocalDate preferredStartDate, LocalDate preferredEndDate,

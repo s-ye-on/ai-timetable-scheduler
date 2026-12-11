@@ -13,9 +13,9 @@ const INPUT_ERRORS: Record<string, string> = {
   UNSUPPORTED_LLM_RECURRENCE: '반복 일정은 현재 지원하지 않아요. 한 번의 일정으로 요청해 주세요.',
 };
 const CLARIFICATION_MESSAGES: Record<string, string> = {
-  REQUIRED_DATE_EXCLUDED: '분석한 필수 날짜나 요일이 제외 조건과 겹쳐요. 날짜나 제외할 요일을 확인해 주세요.',
+  REQUIRED_DATE_EXCLUDED: '분석한 필수 날짜나 요일이 제외 조건과 겹쳐요. 필수 날짜나 제외 조건을 확인해 주세요.',
   AM_PM_REQUIRED: '요청하신 시각이 오전인지 오후인지 알려주세요. 예를 들어 오후 7시라고 적어 주세요.',
-  SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED: '특정 날짜나 주에만 요일을 제외하는 조건은 아직 지원하지 않아요. 가능한 날짜를 지정해 주세요.',
+  SCOPED_WEEKDAY_EXCLUSION_UNSUPPORTED: '그 범위의 날짜 제외는 아직 지원하지 않아요. 이번 주나 다음 주의 요일, 다다음 주말 또는 연도까지 포함한 날짜를 지정해 주세요.',
 };
 
 export function plannerError(error: unknown, kind: 'analysis' | 'generation') {

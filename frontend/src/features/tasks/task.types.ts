@@ -11,6 +11,7 @@ export interface TaskRead {
   id: number; title: string; category: 'STUDY' | 'ASSIGNMENT' | 'APPOINTMENT' | 'PERSONAL'; durationMinutes: number;
   preferredDate: string | null; preferredDayOfWeek: TaskDay | null; preferredStartDate: string | null; preferredEndDate: string | null;
   excludedDaysOfWeek: readonly TaskDay[];
+  excludedDates: readonly string[];
   preferredTimeRange: string | null; deadline: string | null; priority: 'HIGH' | 'NORMAL' | 'LOW'; description: string | null;
   dateRequired: boolean | null; timeRequired: boolean | null; preferredStartTime: string | null;
   scheduledStartAt: string | null; scheduledEndAt: string | null; status: typeof TASK_STATUSES[number];

@@ -33,15 +33,17 @@ final class LlmEvaluationRunner {
 
     static Map<String,Object> dataset(String version) throws IOException {
         boolean holdout = "holdout".equals(version);
-        Integer expectedCount = Map.of("v1",40,"v2",46,"v3",56,"v4",62,"holdout",24).get(version);
+        Integer expectedCount = Map.of("v1",40,"v2",46,"v3",56,"v4",62,"holdout",24,"scoped-v1",15,"scoped-v2",15).get(version);
         if (expectedCount==null) throw new IOException("UNKNOWN_DATASET_VERSION");
-        String resource = holdout ? "/llm/holdout-dataset-v1.json" : "/llm/golden-dataset-"+version+".json";
+        boolean scoped = version.startsWith("scoped-");
+        String resource = scoped ? "/llm/scoped-exclusions-dataset-" + version.substring("scoped-".length()) + ".json"
+            : holdout ? "/llm/holdout-dataset-v1.json" : "/llm/golden-dataset-"+version+".json";
         try (InputStream in=LlmEvaluationRunner.class.getResourceAsStream(resource)) {
             if (in==null) throw new IOException("GOLDEN_DATASET_MISSING");
             Map<String,Object> data=read(new String(in.readAllBytes(),StandardCharsets.UTF_8));
             List<Object> cases=list(data.get("cases"));
             if (cases.size()!=expectedCount) throw new IOException("INVALID_CASE_COUNT");
-            for (int i=0;i<expectedCount;i++) if (!String.format(holdout ? "H%02d" : "G%02d",i+1).equals(map(cases.get(i)).get("id"))) throw new IOException("INVALID_CASE_IDS");
+            for (int i=0;i<expectedCount;i++) if (!String.format(scoped ? "S%02d" : holdout ? "H%02d" : "G%02d",i+1).equals(map(cases.get(i)).get("id"))) throw new IOException("INVALID_CASE_IDS");
             return data;
         }
     }
@@ -149,7 +151,14 @@ final class LlmEvaluationRunner {
             catch (RuntimeException error) {javaError="JAVA_EVALUATION_ERROR";}
         }
         Map<String,Object> actualJava=new LinkedHashMap<>();
-        actualJava.put("normalized",normalized==null ? null : MAPPER.convertValue(normalized,Map.class));
+        if (normalized == null) {
+            actualJava.put("normalized", null);
+        } else {
+            Map<String,Object> fields = new LinkedHashMap<>(map(MAPPER.convertValue(normalized, Map.class)));
+            fields.remove("scopedExclusions");
+            fields.put("excludedDates", normalized.excludedDates().stream().sorted().map(LocalDate::toString).toList());
+            actualJava.put("normalized", fields);
+        }
         actualJava.put("taskCreatable",parsed==null ? null : creatable); actualJava.put("errorCode",javaError);actualJava.put("userMessage",javaMessage);
         actualJava.put("validationHttpStatus",validationHttpStatus);
         result.put("actualJava",actualJava);
@@ -175,7 +184,7 @@ final class LlmEvaluationRunner {
         Task.create(new User("평가", "eval@example.com", "evaluation-only-not-login"),p.title(),p.category(),p.durationMinutes(),
             p.preferredDate(),p.preferredDayOfWeek(),p.preferredDateRange()==null?null:p.preferredDateRange().startDate(),
             p.preferredDateRange()==null?null:p.preferredDateRange().endDate(),p.preferredTimeRange(),p.deadline(),p.priority(),p.description(),
-            p.dateRequired(),p.timeRequired(),p.preferredStartTime(),p.excludedDaysOfWeek());
+            p.dateRequired(),p.timeRequired(),p.preferredStartTime(),p.excludedDaysOfWeek(),p.excludedDates());
     }
 
     private static String codeCommit() {

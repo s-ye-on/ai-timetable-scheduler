@@ -52,7 +52,8 @@ public class TaskService {
 			response.dateRequired(),
 			response.timeRequired(),
 			response.preferredStartTime(),
-			response.excludedDaysOfWeek()
+			response.excludedDaysOfWeek(),
+			response.excludedDates()
 		);
 
 		taskRepository.save(task);
@@ -94,7 +95,8 @@ public class TaskService {
 			resolveDateRequired(task, request),
 			resolveTimeRequired(task, request),
 			resolvePreferredStartTime(task, request),
-			request.excludedDaysOfWeek() == null ? task.getExcludedDaysOfWeek() : request.excludedDaysOfWeek()
+			request.excludedDaysOfWeek() == null ? task.getExcludedDaysOfWeek() : request.excludedDaysOfWeek(),
+			request.excludedDates() == null ? task.getExcludedDates() : request.excludedDates()
 		);
 
 		recommendationRepository.findAllByTaskIdAndUserIdAndStatus(taskId, userId, RecommendationStatus.PROPOSED)
@@ -138,7 +140,8 @@ public class TaskService {
 			task.getTimeRequired(),
 			task.getPreferredStartTime(),
 			task.getStatus(),
-			task.getExcludedDaysOfWeek()
+			task.getExcludedDaysOfWeek(),
+			task.getExcludedDates()
 		);
 	}
 
@@ -162,7 +165,8 @@ public class TaskService {
 			task.getScheduledStartAt(),
 			task.getScheduledEndAt(),
 			task.getStatus(),
-			task.getExcludedDaysOfWeek()
+			task.getExcludedDaysOfWeek(),
+			task.getExcludedDates()
 		);
 	}
 

@@ -113,6 +113,7 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
         <dl className="condition-grid"><div><dt>분류</dt><dd>{CATEGORIES[task.category]}</dd></div><div><dt>소요 시간</dt><dd>{task.durationMinutes}분</dd></div>
           <div><dt>요청 날짜</dt><dd>{task.preferredDate ? taskDateLabel(task.preferredDate) : task.preferredDayOfWeek ? `${TASK_DAY_LABELS[task.preferredDayOfWeek]}요일` : '날짜 미지정'}</dd></div>
           {excludedDays.length > 0 && <div><dt>제외 요일</dt><dd>{excludedDays.map((day) => TASK_DAY_LABELS[day]).join('·')} 제외</dd></div>}
+          {task.excludedDates.length > 0 && <div><dt>제외 날짜</dt><dd>{[...task.excludedDates].sort().join(' · ')}</dd></div>}
           <div><dt>요청 시작 시각</dt><dd>{task.preferredStartTime || '시각 미지정'} · {task.preferredTimeRange ? PERIOD_LABELS[task.preferredTimeRange] || task.preferredTimeRange : '시간대 미지정'}</dd></div>
           <div><dt>날짜 조건</dt><dd>{task.dateRequired === true ? '필수 날짜' : task.dateRequired === false ? '선호 날짜 · 대안 가능' : '기존 날짜 제한 정책 유지'}</dd></div>
           <div><dt>시간 조건</dt><dd>{task.timeRequired === true ? '필수 시간' : task.timeRequired === false ? '선호 시간 · 대안 가능' : '기존 시간대 선호 정책 유지'}</dd></div>

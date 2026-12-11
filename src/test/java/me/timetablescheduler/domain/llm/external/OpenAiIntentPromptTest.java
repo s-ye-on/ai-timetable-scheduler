@@ -50,9 +50,10 @@ class OpenAiIntentPromptTest {
             .andExpect(request -> {
                 JsonNode body = mapper.readTree(((MockClientHttpRequest) request).getBodyAsString());
                 assertThat(body.path("instructions").asString()).contains("명시적으로 제외한 요일은 excludedDaysOfWeek에 추출하세요");
-                // 요일 제외 조건과 17필드 예시를 반영한 스냅샷. 기준일 2026-10-19.
+                assertThat(body.path("instructions").asString()).contains("토요일(2026-11-07)과 일요일(2026-11-08)");
+                // 요일 제외 조건과 18필드 예시를 반영한 스냅샷. 기준일 2026-10-19.
                 assertThat(프롬프트_해시(body.path("instructions").asString()))
-                    .isEqualTo("6c617a17b763e8e42302170d930cd3a1113786301584d2f59e52b32445e022fb");
+                    .isEqualTo("b13c99b7493061f29bc28a9059b0d2b19f2d61277765c5d078c32c5daec02333");
             })
             .andRespond(withSuccess(응답_감싸기(mapper.writeValueAsString(fixture.response())), MediaType.APPLICATION_JSON));
         처리_검증(fixture);
@@ -109,7 +110,7 @@ class OpenAiIntentPromptTest {
                     "PERSONAL은 영화 감상·운동·취미 독서·휴식", "요청의 주된 목적에 따라 분류",
                     "함께하는 사람보다 과제 수행이라는 목적을 우선", "활동 자체가 없는 경우와 구분");
                 var required = body.at("/text/format/schema/required");
-                assertThat(required.size()).isEqualTo(17);
+                assertThat(required.size()).isEqualTo(18);
                 assertThat(required.toString()).contains("\"excludedDaysOfWeek\"");
                 assertThat(body.path("input").asString()).isEqualTo(input);
             })
@@ -266,7 +267,7 @@ class OpenAiIntentPromptTest {
                 assertThat(output.propertyNames()).containsExactlyInAnyOrderElementsOf(
                     List.of("title", "category", "durationMinutes", "preferredDate", "preferredDayOfWeek", "preferredDateRange",
                         "preferredTimeRange", "deadline", "priority", "description", "dateRequired", "timeRequired",
-                        "preferredStartTime", "clarificationReason", "relativeStartMode", "startOffsetMinutes", "excludedDaysOfWeek"));
+                        "preferredStartTime", "clarificationReason", "relativeStartMode", "startOffsetMinutes", "excludedDaysOfWeek", "scopedExclusions"));
                 assertThat(body.at("/text/format/schema/required").toString()).contains("relativeStartMode", "startOffsetMinutes");
                 assertThat(body.at("/text/format/schema/properties/relativeStartMode/anyOf/0/enum").toString()).contains("EXACT", "NOT_BEFORE");
                 assertThat(body.at("/text/format/schema/properties").has("secondsRequired")).isFalse();

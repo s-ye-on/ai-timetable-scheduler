@@ -29,7 +29,8 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		Boolean timeRequired,
 		LocalTime preferredStartTime,
 		TaskStatus status,
-		Set<DayOfWeek> excludedDaysOfWeek
+		Set<DayOfWeek> excludedDaysOfWeek,
+		Set<LocalDate> excludedDates
 	) implements TaskResponse {
 		public Create(
 			Long id,
@@ -47,7 +48,7 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 			TaskStatus status
 		) {
 			this(id, title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
-				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null, status, Set.of());
+				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null, status, Set.of(), Set.of());
 		}
 	}
 
@@ -70,7 +71,8 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		LocalDateTime scheduledStartAt,
 		LocalDateTime scheduledEndAt,
 		TaskStatus status,
-		Set<DayOfWeek> excludedDaysOfWeek
+		Set<DayOfWeek> excludedDaysOfWeek,
+		Set<LocalDate> excludedDates
 	) implements TaskResponse {
 		public Read(
 			Long id,
@@ -91,7 +93,7 @@ public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.R
 		) {
 			this(id, title, category, durationMinutes, preferredDate, preferredDayOfWeek, preferredStartDate,
 				preferredEndDate, preferredTimeRange, deadline, priority, description, null, null, null,
-				scheduledStartAt, scheduledEndAt, status, Set.of());
+				scheduledStartAt, scheduledEndAt, status, Set.of(), Set.of());
 		}
 	}
 }

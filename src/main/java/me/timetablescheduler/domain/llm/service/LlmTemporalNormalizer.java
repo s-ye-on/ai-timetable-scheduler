@@ -17,7 +17,9 @@ import me.timetablescheduler.global.exception.LlmException;
 /** LLM의 불변 추출 결과를 요청 시각 기준으로 정규화한다. 추천·충돌 판단은 하지 않는다. */
 final class LlmTemporalNormalizer {
     private static final Pattern WEEKDAY = Pattern.compile("[월화수목금토일]요일");
+    private static final Pattern DATE_MENTION = Pattern.compile("(?:(이번|다음)\\s*주\\s*)?([월화수목금토일]요일)|(오늘|내일|모레)");
     private static final Pattern WEEK = Pattern.compile("(이번|다음)\\s*주");
+    private static final Pattern WEEK_OUTSIDE_WEEKEND = Pattern.compile(WEEK.pattern() + "(?!말|\\s*주말)");
     private static final Pattern WEEK_RANGE = Pattern.compile("(?:이번|다음)\\s*주\\s*(?:안에|안|내에|내|이내|동안|까지|만)");
     private static final Pattern IN_WEEK = Pattern.compile("(?:이번|다음)\\s*주에");
     private static final Pattern ABSOLUTE_DATE = Pattern.compile("\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일");
@@ -37,9 +39,13 @@ final class LlmTemporalNormalizer {
         }
     }
 
-    ParsedTaskResponse normalize(ParsedTaskResponse raw, String source, LocalDateTime requestedAt) {
+    ParsedTaskResponse normalize(ParsedTaskResponse raw, LlmDateExclusionValidator.Verified exclusions, LocalDateTime requestedAt) {
         if (raw.relativeStartMode() != null || raw.startOffsetMinutes() != null) {
-            return normalizeRelativeStart(raw, source, requestedAt);
+            return normalizeRelativeStart(raw, exclusions, requestedAt);
+        }
+        String source = exclusions.schedulingSource();
+        if (exclusions.hasExclusionContext()) {
+            source = withoutExcludedDateMentions(source, raw, requestedAt.toLocalDate());
         }
         LocalDate date = raw.preferredDate();
         DayOfWeek day = raw.preferredDayOfWeek();
@@ -47,10 +53,10 @@ final class LlmTemporalNormalizer {
         PreferredTimeRange band = normalizeTimeRange(raw, source);
         LocalDate today = requestedAt.toLocalDate();
         DayOfWeek sourceDay = requestedWeekday(source);
-        Matcher weekMatcher = WEEK.matcher(source);
+        Matcher weekMatcher = (exclusions.hasExclusionContext() ? WEEK_OUTSIDE_WEEKEND : WEEK).matcher(source);
         String week = weekMatcher.find() ? weekMatcher.group(1) : null;
         if (weekMatcher.find()) throw clarification();
-        boolean weekWithExclusions = !raw.excludedDaysOfWeek().isEmpty() && sourceDay == null
+        boolean weekWithExclusions = exclusions.hasExclusionContext() && sourceDay == null
             && IN_WEEK.matcher(source).find();
         boolean weekRange = WEEK_RANGE.matcher(source).find() || weekWithExclusions;
         boolean absolute = hasRequestedAbsoluteDate(source);
@@ -59,8 +65,9 @@ final class LlmTemporalNormalizer {
             LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
             if ("다음".equals(week)) monday = monday.plusWeeks(1);
             DateRange calendarWeek = new DateRange(monday, monday.plusDays(6));
-            if (weekWithExclusions && range != null && !range.equals(calendarWeek)
-                && !DATE_PERIOD.matcher(source).find()) {
+            if (exclusions.hasExclusionContext() && range != null && !range.equals(calendarWeek)
+                && !DATE_PERIOD.matcher(WEEK_RANGE.matcher(source).replaceAll(" ")).find()
+                && !OTHER_DATE_PERIOD.matcher(source).find()) {
                 throw clarification();
             }
             // 별도 기간이 추출됐다면 교집합만 허용한다. 명시된 허용 기간을 넓히지 않는다.
@@ -108,7 +115,7 @@ final class LlmTemporalNormalizer {
             if (expression != null) {
                 date = today.plusDays(expression.equals("내일") ? 1 : expression.equals("모레") ? 2 : 0);
                 day = null;
-            } else if (!raw.excludedDaysOfWeek().isEmpty()) {
+            } else if (exclusions.hasExclusionContext()) {
                 // 제외 표현을 가린 뒤 별도의 날짜 조건이 없으면 모델이 만든 날짜나 기간은 수용하지 않는다.
                 boolean explicitPeriod = weekRange || DATE_PERIOD.matcher(source).find() || OTHER_DATE_PERIOD.matcher(source).find();
                 if (date != null || day != null || (range != null && !explicitPeriod)) throw clarification();
@@ -121,10 +128,10 @@ final class LlmTemporalNormalizer {
         return new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(), date, day, range,
             band, raw.deadline(), raw.priority(), raw.description(), raw.dateRequired(), raw.timeRequired(),
             raw.preferredStartTime(), raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes(),
-            raw.excludedDaysOfWeek());
+            raw.excludedDaysOfWeek()).withExcludedDates(raw.excludedDates());
     }
 
-    private ParsedTaskResponse normalizeRelativeStart(ParsedTaskResponse raw, String source, LocalDateTime requestedAt) {
+    private ParsedTaskResponse normalizeRelativeStart(ParsedTaskResponse raw, LlmDateExclusionValidator.Verified exclusions, LocalDateTime requestedAt) {
         if (raw.relativeStartMode() != me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT
             || raw.startOffsetMinutes() == null || raw.startOffsetMinutes() <= 0
             || raw.preferredStartTime() != null || raw.dateRequired() == null || raw.timeRequired() == null) {
@@ -143,7 +150,7 @@ final class LlmTemporalNormalizer {
         ParsedTaskResponse constraints = normalize(new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(),
             raw.preferredDate(), raw.preferredDayOfWeek(), raw.preferredDateRange(), raw.preferredTimeRange(),
             raw.deadline(), raw.priority(), raw.description(), raw.dateRequired(), raw.timeRequired(), null,
-            raw.clarificationReason(), null, null, raw.excludedDaysOfWeek()), source, requestedAt);
+            raw.clarificationReason(), null, null, raw.excludedDaysOfWeek()).withExcludedDates(raw.excludedDates()), exclusions, requestedAt);
         if ((constraints.preferredDate() != null && !constraints.preferredDate().equals(target.toLocalDate()))
             || (constraints.preferredDayOfWeek() != null && constraints.preferredDayOfWeek() != target.getDayOfWeek())) {
             throw clarification();
@@ -151,12 +158,40 @@ final class LlmTemporalNormalizer {
         ParsedTaskResponse fixed = new ParsedTaskResponse(raw.title(), raw.category(), raw.durationMinutes(),
             target.toLocalDate(), null, constraints.preferredDateRange(), constraints.preferredTimeRange(),
             raw.deadline(), raw.priority(), raw.description(), true, true, target.toLocalTime(),
-            raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes(), raw.excludedDaysOfWeek());
+            raw.clarificationReason(), raw.relativeStartMode(), raw.startOffsetMinutes(), raw.excludedDaysOfWeek()).withExcludedDates(raw.excludedDates());
         validateBounds(fixed, fixed.preferredDate(), fixed.preferredDateRange());
         return new ParsedTaskResponse(fixed.title(), fixed.category(), fixed.durationMinutes(), fixed.preferredDate(),
-            null, fixed.preferredDateRange(), normalizeTimeRange(fixed, source), fixed.deadline(), fixed.priority(),
+            null, fixed.preferredDateRange(), normalizeTimeRange(fixed, exclusions.schedulingSource()), fixed.deadline(), fixed.priority(),
             fixed.description(), true, true, fixed.preferredStartTime(), fixed.clarificationReason(),
-            fixed.relativeStartMode(), fixed.startOffsetMinutes(), fixed.excludedDaysOfWeek());
+            fixed.relativeStartMode(), fixed.startOffsetMinutes(), fixed.excludedDaysOfWeek()).withExcludedDates(fixed.excludedDates());
+    }
+
+    // 제외일로 이미 쓰인 날짜 표기를 시작일로 중복 해석하지 않는다.
+    private String withoutExcludedDateMentions(String source, ParsedTaskResponse raw, LocalDate today) {
+        LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        return DATE_MENTION.matcher(source).replaceAll(match -> {
+            String weekday = match.group(2);
+            if (weekday == null) {
+                if (NIGHT_ONE.matcher(source).region(match.start(), source.length()).lookingAt()) return match.group();
+                LocalDate date = today.plusDays(switch (match.group(3)) {
+                    case "오늘" -> 0;
+                    case "내일" -> 1;
+                    default -> 2;
+                });
+                return raw.excludedDates().contains(date) && !date.equals(raw.preferredDate()) ? " " : match.group();
+            }
+            DayOfWeek day = DAYS.get(weekday);
+            String week = match.group(1);
+            LocalDate date = week == null ? today.with(TemporalAdjusters.nextOrSame(day))
+                : monday.plusWeeks("다음".equals(week) ? 1 : 0).with(day);
+            boolean scopedOut = raw.excludedDates().contains(date);
+            if (date.equals(raw.preferredDate())) return match.group();
+            if (day == raw.preferredDayOfWeek() && (week == null || !scopedOut
+                || source.indexOf(weekday) == source.lastIndexOf(weekday))) {
+                return match.group();
+            }
+            return raw.excludedDaysOfWeek().contains(day) || scopedOut ? " " : match.group();
+        });
     }
 
     private DayOfWeek requestedWeekday(String source) {

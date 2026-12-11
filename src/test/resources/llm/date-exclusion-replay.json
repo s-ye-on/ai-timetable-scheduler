@@ -1,0 +1,348 @@
+[
+  {
+    "id": "V2",
+    "text": "다다음 주말은 피해서 과제할 시간 두 시간 추천해 줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음 주말은 피해서 과제할 시간 두 시간 추천해 줘.",
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N01",
+    "text": "다다음 주말은 건너뛰고 과제 두 시간 할 때를 추천해 줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음 주말은 건너뛰고 과제 두 시간 할 때를 추천해 줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N02",
+    "text": "과제할 시간 두 시간 찾아줘. 다다음 주말은 후보에서 빼 주세요.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "과제할 시간 두 시간 찾아줘. 다다음 주말은 후보에서 빼 주세요.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N03",
+    "text": "다다음주 주말은 일정 후보에서 걸러서 과제할 두 시간을 잡아줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음주 주말은 일정 후보에서 걸러서 과제할 두 시간을 잡아줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N04",
+    "text": "과제 2시간 잡아줘. 다다음주 주말 이틀은 약속으로 꽉 찼으니 다른 날로 해 줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "과제 2시간 잡아줘. 다다음주 주말 이틀은 약속으로 꽉 찼으니 다른 날로 해 줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N05",
+    "text": "다다음 주말은 피해 과제할 시간 두 시간만 찾아줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음 주말은 피해 과제할 시간 두 시간만 찾아줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N06",
+    "text": "다다음 주말은 피해서 과제 2시간 잡아줘.",
+    "requestedAt": "2026-10-25T23:59:59+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음 주말은 피해서 과제 2시간 잡아줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-07"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-08"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-07",
+      "2026-11-08"
+    ]
+  },
+  {
+    "id": "N07",
+    "text": "과제 두 시간 잡아줘. 다다음 주말은 건너뛰고.",
+    "requestedAt": "2026-10-26T00:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "과제 두 시간 잡아줘. 다다음 주말은 건너뛰고.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": [
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-14"
+        },
+        {
+          "scope": "DATE",
+          "daysOfWeek": [],
+          "date": "2026-11-15"
+        }
+      ]
+    },
+    "expectedDates": [
+      "2026-11-14",
+      "2026-11-15"
+    ]
+  },
+  {
+    "id": "N10",
+    "text": "다다음 주말을 빼고 싶지는 않아. 과제 2시간 잡아줘.",
+    "requestedAt": "2026-10-19T10:00:00+09:00",
+    "raw": {
+      "title": "과제",
+      "category": "ASSIGNMENT",
+      "durationMinutes": 120,
+      "preferredDate": null,
+      "preferredDayOfWeek": null,
+      "preferredDateRange": null,
+      "preferredTimeRange": null,
+      "deadline": null,
+      "priority": null,
+      "description": "다다음 주말을 빼고 싶지는 않아. 과제 2시간 잡아줘.",
+      "dateRequired": false,
+      "timeRequired": false,
+      "preferredStartTime": null,
+      "clarificationReason": null,
+      "relativeStartMode": null,
+      "startOffsetMinutes": null,
+      "excludedDaysOfWeek": [],
+      "scopedExclusions": []
+    },
+    "expectedDates": []
+  }
+]

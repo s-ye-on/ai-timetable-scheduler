@@ -58,7 +58,7 @@ final class GoldenScorer {
             boolean date = (g.field.equals("preferredDate") || g.field.equals("preferredDayOfWeek")) && g.expected != null && Boolean.TRUE.equals(expected.get("dateRequired"));
             boolean missing = g.field.equals("title") && g.expected == null;
             boolean relative = g.field.equals("relativeStartMode") || g.field.equals("startOffsetMinutes");
-            if (hard || g.field.equals("excludedDaysOfWeek") || exact || bound || date || missing || relative || g.field.equals("clarificationReason") || testCase.get("id").equals("G28") && g.field.equals("durationMinutes")) issues.add(g.field+":"+g.reason);
+            if (hard || Set.of("excludedDaysOfWeek", "scopedExclusions").contains(g.field) || exact || bound || date || missing || relative || g.field.equals("clarificationReason") || testCase.get("id").equals("G28") && g.field.equals("durationMinutes")) issues.add(g.field+":"+g.reason);
         }
         if (!Boolean.TRUE.equals(map(testCase.get("javaExpected")).get("taskCreatable")) && taskCreatable) issues.add("UNSAFE_TASK_ACCEPTED");
         return issues;
@@ -67,8 +67,11 @@ final class GoldenScorer {
     static boolean equivalent(String field, Object expected, Object actual) {
         if (Objects.equals(expected,actual)) return true;
         if (expected == null || actual == null) return false;
-        if (field.equals("excludedDaysOfWeek") && expected instanceof Collection<?> a && actual instanceof Collection<?> b) {
+        if (Set.of("excludedDaysOfWeek", "excludedDates").contains(field) && expected instanceof Collection<?> a && actual instanceof Collection<?> b) {
             return new HashSet<>(a).equals(new HashSet<>(b));
+        }
+        if (field.equals("scopedExclusions") && expected instanceof Collection<?> a && actual instanceof Collection<?> b) {
+            return scopedConditions(a).equals(scopedConditions(b));
         }
         if (field.equals("preferredStartTime") && expected instanceof String && actual instanceof String) {
             try { return LocalTime.parse(text(expected)).equals(LocalTime.parse(text(actual))); }
@@ -76,6 +79,20 @@ final class GoldenScorer {
         }
         if (expected instanceof Number a && actual instanceof Number b) return new java.math.BigDecimal(a.toString()).compareTo(new java.math.BigDecimal(b.toString()))==0;
         return false;
+    }
+
+    private static Set<List<Object>> scopedConditions(Collection<?> items) {
+        Set<List<Object>> conditions = new HashSet<>();
+        for (Object item : items) {
+            Map<String,Object> exclusion = map(item);
+            Object scope = exclusion.get("scope");
+            if ("DATE".equals(scope)) {
+                conditions.add(Arrays.asList(scope, exclusion.get("date")));
+            } else {
+                for (Object day : list(exclusion.get("daysOfWeek"))) conditions.add(Arrays.asList(scope, day));
+            }
+        }
+        return conditions;
     }
 
     private static String normalize(String s) { return Normalizer.normalize(s,Normalizer.Form.NFKC).strip().replaceAll("\\s+", ""); }
