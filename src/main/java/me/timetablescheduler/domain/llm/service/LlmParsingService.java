@@ -50,6 +50,9 @@ public class LlmParsingService {
 			if (request == null || request.message() == null || request.message().isBlank()) {
 				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
 			}
+			if (request.durationOverrideMinutes() != null) {
+				validateDuration(request.durationOverrideMinutes());
+			}
 			LocalDateTime requestedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"));
 			stage = AnalysisStage.OPENAI_CALL;
 			ParsedTaskResponse parsed = openAiClient.parseTask(request.message(), requestedAt.toLocalDate());
@@ -71,7 +74,7 @@ public class LlmParsingService {
 
 			stage = AnalysisStage.NORMALIZATION;
 			ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, exclusions, requestedAt);
-			ParsedTaskResponse normalized = normalize(temporal, request.message()).withExcludedDates(exclusions.dates());
+			ParsedTaskResponse normalized = normalize(temporal, request).withExcludedDates(exclusions.dates());
 			stage = AnalysisStage.FINAL_VALIDATION;
 			validate(normalized);
 			validateSourceIntent(schedulingSource, normalized);
@@ -316,15 +319,14 @@ public class LlmParsingService {
 	}
 
 	// 값 보정
-	private ParsedTaskResponse normalize(ParsedTaskResponse parsed, String originalMessage) {
-		int duration = parsed.durationMinutes() == null
-			? DEFAULT_DURATION_MINUTES
-			: parsed.durationMinutes();
+	private ParsedTaskResponse normalize(ParsedTaskResponse parsed, LlmParseRequest request) {
+		Integer chosenMinutes = request.durationOverrideMinutes() == null ? parsed.durationMinutes() : request.durationOverrideMinutes();
+		int duration = chosenMinutes == null ? DEFAULT_DURATION_MINUTES : chosenMinutes;
 
 		TaskPriority priority = parsed.priority() == null ? TaskPriority.NORMAL : parsed.priority();
 
 		// 설명은 LLM의 요약·변경 결과가 아닌 실제 요청 원문을 저장한다.
-		String description = originalMessage;
+		String description = request.message();
 
 		return new ParsedTaskResponse(
 			parsed.title(),

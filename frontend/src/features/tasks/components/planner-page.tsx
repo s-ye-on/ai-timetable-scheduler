@@ -110,7 +110,7 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
         {task.status !== 'UNSCHEDULED' && <div className="notice"><div><strong>{TASK_LABELS[task.status]}</strong><p>미확정 할 일과 구분하며 Calendar 등록 결과는 아래에서 확인해요.</p></div></div>}
         {task.status === 'SCHEDULED' && <div className="scheduled-detail">{task.scheduledStartAt && task.scheduledEndAt ? <p><strong>{taskDateLabel(task.scheduledStartAt)}</strong><br />{taskTimeLabel(task.scheduledStartAt)}–{taskTimeLabel(task.scheduledEndAt)}</p> : <p>확정 날짜·시간을 확인해 주세요.</p>}
           <TaskSyncBadge task={task} history={history.data} loading={history.loading} error={history.error} /></div>}
-        <dl className="condition-grid"><div><dt>분류</dt><dd>{CATEGORIES[task.category]}</dd></div><div><dt>소요 시간</dt><dd>{task.durationMinutes}분</dd></div>
+        <dl className="condition-grid"><div><dt>분류</dt><dd>{CATEGORIES[task.category]}</dd></div><div><dt>적용 소요 시간</dt><dd>{task.durationMinutes}분</dd></div>
           <div><dt>요청 날짜</dt><dd>{task.preferredDate ? taskDateLabel(task.preferredDate) : task.preferredDayOfWeek ? `${TASK_DAY_LABELS[task.preferredDayOfWeek]}요일` : '날짜 미지정'}</dd></div>
           {excludedDays.length > 0 && <div><dt>제외 요일</dt><dd>{excludedDays.map((day) => TASK_DAY_LABELS[day]).join('·')} 제외</dd></div>}
           {task.excludedDates.length > 0 && <div><dt>제외 날짜</dt><dd>{[...task.excludedDates].sort().join(' · ')}</dd></div>}

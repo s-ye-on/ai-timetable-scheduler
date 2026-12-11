@@ -6,10 +6,10 @@ export interface RecommendationGeneration { message: string; recommendations: Re
 /** 분석·추천·최종 등록은 각각 명시적인 사용자 동작에서만 호출한다. */
 export class TaskPlanningApi {
   constructor(private readonly client: TaskReadClient) {}
-  async analyze(message: string): Promise<TaskRead> {
+  async analyze(message: string, durationOverrideMinutes?: number): Promise<TaskRead> {
     if (!message.trim() || message.length > 500) throw new Error('Invalid natural-language input');
     const body = await this.client.authenticatedRequest('/tasks/natural-language', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, durationOverrideMinutes }),
     });
     if (!body || typeof body !== 'object') throw new Error('Invalid created task');
     // Create 응답에는 확정 시각이 없다. Read와 공통인 조건 계약을 검증한다.

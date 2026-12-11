@@ -551,5 +551,70 @@ class LlmNaturalLanguageIntegrationTest {
         return tasks.findById(mapper.readTree(response.getResponse().getContentAsString()).path("id").asLong()).orElseThrow();
     }
 
+    @ParameterizedTest
+    @CsvSource({"공부하고 싶어,,,60", "공부 2시간,120,,120", "공부 2시간,120,60,60", "공부하고 싶어,,120,120", "공부 1시간,60,180,180"})
+    void 소요_시간은_직접_선택한_값과_문장과_기본값_순으로_저장하고_다시_불러온다(
+        String message, Integer parsed, Integer selected, int expected) throws Exception {
+        when(client.parseTask(eq(message), any())).thenReturn(new ParsedTaskResponse(
+            "공부", TaskCategory.STUDY, parsed, null, null, null, null, null, null, message));
+        var request = mapper.createObjectNode().put("message", message);
+        if (selected != null) request.put("durationOverrideMinutes", selected.intValue());
+        var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.durationMinutes").value(expected))
+            .andExpect(jsonPath("$.description").value(message)).andReturn();
+        long id = mapper.readTree(result.getResponse().getContentAsString()).path("id").longValue();
+        mvc.perform(get("/tasks/{id}", id).header("Authorization", 토큰()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.durationMinutes").value(expected));
+        verify(client, only()).parseTask(message, LocalDate.of(2026, 10, 19));
+        verifyNoInteractions(calendar);
+    }
+
+    @Test
+    void 직접_입력한_구십_분은_추천_길이에만_적용하고_한_시간_뒤_시작_조건을_보존한다() throws Exception {
+        String message = "한 시간 뒤에 공부할래";
+        when(client.parseTask(eq(message), any())).thenReturn(new ParsedTaskResponse(
+            "공부", TaskCategory.STUDY, null, null, null, null, null, null, null, message,
+            true, true, null, null, me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT, 60));
+        var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(
+                    java.util.Map.of("message", message, "durationOverrideMinutes", 90))))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.durationMinutes").value(90)).andReturn();
+        long id = mapper.readTree(result.getResponse().getContentAsString()).path("id").longValue();
+        verifyNoInteractions(calendar);
+        var start = LocalDate.of(2026, 10, 19).atTime(11, 0);
+        assertThat(recommendations.recommend(user.getId(), id).recommendations()).singleElement().satisfies(candidate -> {
+            assertThat(candidate.recommendedStartAt()).isEqualTo(start);
+            assertThat(candidate.recommendedEndAt()).isEqualTo(start.plusMinutes(90));
+        });
+        verify(client, only()).parseTask(message, start.toLocalDate());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-30", "45", "30.9", "3000000000"})
+    void 올바르지_않은_선택값은_분석이나_저장_전에_거절한다(String minutes) throws Exception {
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"공부\",\"durationOverrideMinutes\":" + minutes + "}"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(client, calendar);
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+    }
+
+    @Test
+    void 소요_시간을_선택해도_필수_날짜와_제외_날짜의_충돌을_허용하지_않는다() throws Exception {
+        String message = "10월 24일에만 공부하고 이번 주말은 빼줘";
+        var saturday = LocalDate.of(2026, 10, 24);
+        var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, null, saturday, null, null, null, null, null,
+            message, true, false, null, null, null, null, Set.of(), List.of(new ScopedExclusion(
+                ScopedExclusion.Scope.THIS_WEEK, List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), null)), Set.of());
+        when(client.parseTask(eq(message), any())).thenReturn(raw);
+        mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(java.util.Map.of("message", message, "durationOverrideMinutes", 90))))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.reasonCode").value("REQUIRED_DATE_EXCLUDED"));
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
+        verifyNoInteractions(calendar);
+    }
+
     private String 토큰() { return "Bearer " + jwt.generateAccessToken(user.getEmail()); }
 }

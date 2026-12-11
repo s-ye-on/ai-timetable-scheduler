@@ -44,6 +44,16 @@
 .planning-ui .composer label .od-icon{--od-icon-size:16px;color:var(--primary)}
 .planning-ui .composer textarea{border:0;border-radius:0;padding:0;min-height:68px;font-size:17px;line-height:1.7;resize:vertical;display:block;background:white}
 .planning-ui .composer textarea::placeholder{color:#8492ac}
+.planning-ui .composer-duration{min-width:0;margin:16px 0 0;padding:0;border:0}
+.planning-ui .composer-duration legend{padding:0;margin-bottom:8px;font-size:13px;font-weight:600;color:#455777}
+.planning-ui .duration-options{display:flex;gap:8px;flex-wrap:wrap}
+.planning-ui .duration-options button{min-height:36px;padding:6px 14px;border:1px solid var(--line);border-radius:20px;background:white;color:#455777;font:inherit;font-size:13px;cursor:pointer}
+.planning-ui .duration-options button[aria-pressed=true]{background:#edf1ff;border-color:var(--primary);color:var(--primary);font-weight:650}
+.planning-ui .duration-options button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.planning-ui .duration-selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:15rem;margin-top:12px}
+.planning-ui .duration-selects select{min-height:44px;padding:8px 12px;border-radius:8px}
+.planning-ui .duration-selects select[aria-invalid=true]{border-color:var(--danger)}
+.planning-ui .composer p.duration-help{font-size:13px;color:var(--muted);line-height:1.6}
 .planning-ui .composer-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;border-top:1px solid #edf0f6;padding-top:16px}
 .planning-ui .composer-footer .small{font-size:12px;color:var(--muted)}
 .planning-ui .hero>.link-btn{justify-self:start;padding:0}

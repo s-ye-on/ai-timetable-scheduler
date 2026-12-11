@@ -24,6 +24,55 @@ it('비어있거나_500자를_초과하는_입력은_분석하지_않는다', as
 });
 
 it.each([
+  [null, undefined], ['1시간', 60], ['2시간', 120], ['3시간', 180], ['직접 선택', 90],
+] as const)('소요_시간_%s의_선택_여부를_원문과_분리해_전송한다', async (choice, minutes) => {
+  const fixture = mount(); const user = userEvent.setup();
+  const message = '공부 2시간';
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), message);
+  expect(screen.getByRole('button', { name: '1시간', pressed: true })).toBeVisible();
+  expect(screen.getByText(/시간을 정하지 않으면 기본 1시간이에요/)).toBeVisible();
+  if (choice !== null) {
+    await user.click(screen.getByRole('button', { name: choice }));
+    expect(screen.getByRole('button', { name: choice, pressed: true })).toBeVisible();
+    if (choice === '직접 선택') {
+      expect(screen.getByRole('combobox', { name: '시간' })).toHaveValue('1');
+      await user.selectOptions(screen.getByRole('combobox', { name: '분' }), '30');
+    }
+  }
+  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await screen.findByRole('region', { name: '알고리즘 공부' });
+  const posts = fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(String(posts[0][1]?.body))).toStrictEqual(choice === null ? { message } : { message, durationOverrideMinutes: minutes });
+  await user.click(screen.getByRole('link', { name: /새 일정 입력하기/ }));
+  expect(screen.getByText(/시간을 정하지 않으면 기본 1시간이에요/)).toBeVisible();
+});
+
+it('직접_선택한_영_시간_영_분은_차단하고_삼십_분으로_고치면_전송한다', async () => {
+  const fixture = mount(); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부');
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '직접 선택' }));
+  const hours = screen.getByRole('combobox', { name: '시간' });
+  const minutes = screen.getByRole('combobox', { name: '분' });
+  const submit = screen.getByRole('button', { name: /AI로 일정 분석하기/ });
+  expect(within(minutes).getAllByRole('option').map((option) => option.textContent)).toEqual(['0분', '30분']);
+  await user.selectOptions(hours, '0');
+  await user.click(submit);
+  expect(screen.getByRole('alert')).toHaveTextContent('소요 시간을 30분 이상으로 골라 주세요.');
+  expect(hours).toHaveAttribute('aria-invalid', 'true');
+  expect(minutes).toHaveAttribute('aria-invalid', 'true');
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0);
+  await user.selectOptions(minutes, '30');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await user.click(submit);
+  expect(await screen.findByRole('region', { name: '알고리즘 공부' })).toBeVisible();
+  const posts = fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(String(posts[0][1]?.body))).toStrictEqual({ message: '공부', durationOverrideMinutes: 30 });
+});
+
+it.each([
   ['MISSING_LLM_TITLE', 400, '어떤 일정을 계획하고 계신가요? 일정 이름을 포함하여 알려주세요.'],
   ['MISSING_LLM_CATEGORY', 400, '일정 내용을 분류하지 못했어요. 영화 감상·운동·독서도 요청할 수 있어요. 내용을 조금 더 구체적으로 적어 주세요.'],
   ['LLM_CLARIFICATION_REQUIRED', 400, '계획할 활동이나 날짜·시간 조건을 확인해 주세요. 원하는 활동, 오전·오후와 꼭 지켜야 할 조건을 명확하게 입력해 주세요.'],
@@ -84,7 +133,7 @@ it('이전_Task에서_새_분석으로_이동한_뒤_실패하면_이전_조건�
   expect(screen.queryByText('저장된 추천 근거')).not.toBeInTheDocument();
 });
 
-it('분석_중복_클릭과_입력_변경_후_지연된_응답의_화면_이동을_차단한다', async () => {
+it.each(['문장', '소요 시간'])('분석_중복_클릭과_%s_변경_후_지연된_응답의_화면_이동을_차단한다', async (field) => {
   const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
   let release!: (response: Response) => void;
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language' ? new Promise((resolve) => { release = resolve; }) : original(path, options));
@@ -92,7 +141,12 @@ it('분석_중복_클릭과_입력_변경_후_지연된_응답의_화면_이동�
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
   await user.dblClick(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
   expect(screen.getByRole('button', { name: /분석하고 저장하는 중/ })).toBeDisabled();
-  await user.clear(screen.getByLabelText('어떤 일정을 계획하고 있나요?')); await user.type(screen.getByLabelText('어떤 일정을 계획하고 있나요?'), '다른 공부 2시간');
+  if (field === '소요 시간') {
+    await user.click(screen.getByRole('button', { name: '3시간' }));
+  } else {
+    await user.clear(screen.getByLabelText('어떤 일정을 계획하고 있나요?'));
+    await user.type(screen.getByLabelText('어떤 일정을 계획하고 있나요?'), '다른 공부 2시간');
+  }
   await act(async () => release(fixtureJson(fixtureTask(7), 201)));
   expect(window.location.hash).toBe('#planner'); expect(screen.queryByRole('region', { name: '할 일 7' })).not.toBeInTheDocument();
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language')).toHaveLength(1);

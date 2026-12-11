@@ -33,7 +33,7 @@ public class TaskService {
 
 	@Transactional
 	public TaskResponse.Create createFromNaturalLanguage(Long userId, TaskRequest.NaturalLanguage request) {
-		ParsedTaskResponse response = llmParsingService.parseTask(new LlmParseRequest(request.message()));
+		ParsedTaskResponse response = llmParsingService.parseTask(new LlmParseRequest(request.message(), request.selectedMinutes()));
 		User user = userReader.read(userId);
 
 		Task task = Task.create(
