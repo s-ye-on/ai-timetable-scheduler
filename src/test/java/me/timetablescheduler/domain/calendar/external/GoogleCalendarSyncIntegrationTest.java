@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.zaxxer.hikari.HikariDataSource;
 import com.google.api.client.http.HttpTransport;
 import com.google.api.client.http.LowLevelHttpRequest;
 import com.google.api.client.http.LowLevelHttpResponse;
@@ -31,6 +33,7 @@ import me.timetablescheduler.domain.preference.Preference;
 import me.timetablescheduler.domain.preference.PreferenceRepository;
 import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
+import me.timetablescheduler.domain.recommendation.type.RecommendationMatchType;
 import me.timetablescheduler.domain.recommendation.type.RecommendationStatus;
 import me.timetablescheduler.domain.recommendation.service.RecommendationService;
 import me.timetablescheduler.domain.task.Task;
@@ -46,6 +49,7 @@ import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -54,17 +58,26 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(
 	classes = {TimetableSchedulerApplication.class, GoogleCalendarSyncIntegrationTest.CalendarStubConfiguration.class},
-	properties = "spring.datasource.url=jdbc:h2:mem:t08-calendar-sync;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000"
+	properties = {"spring.sql.init.mode=always", "spring.jpa.hibernate.ddl-auto=validate"}
 )
 class GoogleCalendarSyncIntegrationTest {
 
 	private static final LocalDate DATE = LocalDate.of(2026, 10, 22);
 	private static final LocalDateTime START = DATE.atTime(10, 0);
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+	@TempDir static Path databaseDirectory;
+
+	@DynamicPropertySource
+	static void 테스트_DB_설정(DynamicPropertyRegistry properties) {
+		properties.add("spring.datasource.url", () -> "jdbc:h2:file:" + databaseDirectory.resolve("calendar-sync")
+			+ ";MODE=MySQL;DATABASE_TO_UPPER=false;LOCK_TIMEOUT=5000;DB_CLOSE_ON_EXIT=FALSE");
+	}
 
 	@Autowired private RecommendationService service;
 	@Autowired private TaskCancellationService cancellation;
@@ -74,6 +87,7 @@ class GoogleCalendarSyncIntegrationTest {
 	@Autowired private PreferenceRepository preferences;
 	@Autowired private CalendarTokenRepository tokens;
 	@Autowired private EventStore eventStore;
+	@Autowired private HikariDataSource dataSource;
 	@Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 	@MockitoBean private Clock clock;
 
@@ -90,6 +104,30 @@ class GoogleCalendarSyncIntegrationTest {
 			null, null, null, TaskPriority.NORMAL, "설명"));
 		preferences.save(Preference.createDefault(user));
 		tokens.save(CalendarToken.create(user, "test-only-access", "test-only-refresh", DATE.plusDays(1).atStartOfDay()));
+	}
+
+	@Test
+	void 초기화_DB_연결이_교체돼도_기존_추천을_확정하고_Google_이벤트를_한_번만_등록한다() throws Exception {
+		jdbc.update("UPDATE task SET preferred_time_range = 'MORNING', preferred_day_of_week = 'THURSDAY' WHERE id = ?", task.getId());
+		var candidate = recommendations.save(Recommendation.create(user, task, START, START.plusHours(1),
+			1, 80, "기존 후보", RecommendationMatchType.GENERAL));
+		var alternative = recommendations.save(Recommendation.create(user, task, START.plusHours(1), START.plusHours(2),
+			2, 75, "다른 대안", RecommendationMatchType.GENERAL));
+
+		// 파일 DB는 열어 둔 채 초기화 때 사용한 풀 연결만 모두 교체한다.
+		try (var keepDatabaseOpen = java.sql.DriverManager.getConnection(dataSource.getJdbcUrl(),
+			dataSource.getUsername(), dataSource.getPassword())) {
+			dataSource.getHikariPoolMXBean().softEvictConnections();
+			assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+			assertThat(service.select(user.getId(), candidate.getId()).status()).isEqualTo(RecommendationStatus.SYNCED);
+		}
+
+		var stored = recommendations.findById(candidate.getId()).orElseThrow();
+		assertThat(stored.getMatchType()).isEqualTo(RecommendationMatchType.GENERAL);
+		assertThat(stored.getGoogleEventId()).isNotBlank();
+		assertThat(recommendations.findById(alternative.getId()).orElseThrow().getStatus()).isEqualTo(RecommendationStatus.REJECTED);
+		assertThat(tasks.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(TaskStatus.SCHEDULED);
+		assertThat(eventStore.등록_횟수()).isEqualTo(1);
 	}
 
 	@Test

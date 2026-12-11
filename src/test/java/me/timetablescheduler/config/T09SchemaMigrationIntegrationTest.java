@@ -80,6 +80,62 @@ class T09SchemaMigrationIntegrationTest {
 		}
 	}
 
+	@Test
+	void 기존_ENUM과_검사식을_갱신하면_다른_연결에서도_추천과_취소_상태를_저장한다() throws Exception {
+		Path databasePath = temporaryDirectory.resolve("legacy-recommendation");
+		기존_형식_DB_생성(databasePath);
+		try (Connection writer = 연결_설정(databasePath)) {
+			try (Connection initializer = 연결_설정(databasePath)) {
+				SQL_실행(initializer, """
+					CREATE TABLE preference (
+					    preferred_time_range VARCHAR(20) NOT NULL,
+					    schedule_density VARCHAR(20) NOT NULL,
+					    deadline_timing VARCHAR(20) NOT NULL,
+					    CONSTRAINT ck_preference_time_range CHECK (preferred_time_range IN ('MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME'))
+					)
+					""");
+				SQL_실행(initializer, "CREATE TABLE timetable_slot (day_of_week VARCHAR(10) NOT NULL)");
+				SQL_실행(initializer, "ALTER TABLE recommendation ADD COLUMN match_type VARCHAR(32)");
+				SQL_실행(initializer, """
+					ALTER TABLE recommendation ADD CONSTRAINT ck_recommendation_match_type
+					CHECK (match_type IS NULL OR match_type IN ('EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'))
+					""");
+				for (int attempt = 0; attempt < 2; attempt++) {
+					마이그레이션_적용(initializer);
+					ScriptUtils.executeSqlScript(initializer,
+						new ClassPathResource("db/migration/add-recommendation-cancellation.sql"));
+					ScriptUtils.executeSqlScript(initializer,
+						new ClassPathResource("db/migration/repair-h2-enum-checks.sql"));
+				}
+			}
+			SQL_실행(writer, "INSERT INTO preference VALUES ('EVENING', 'BALANCED', 'ASAP')");
+			SQL_실행(writer, "UPDATE task SET status = 'CANCELED' WHERE id = 11");
+			assertThatThrownBy(() -> SQL_실행(writer, "UPDATE task SET priority = 'INVALID' WHERE id = 11"))
+				.isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23513"));
+			SQL_실행(writer, "UPDATE recommendation SET status = 'CANCEL_PENDING', match_type = 'GENERAL' WHERE id = 19");
+			SQL_실행(writer, "UPDATE recommendation SET status = 'CANCELED' WHERE id = 19");
+			assertThatThrownBy(() -> SQL_실행(writer, "UPDATE recommendation SET status = 'UNSUPPORTED' WHERE id = 19"))
+				.isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23513"));
+			assertThatThrownBy(() -> SQL_실행(writer, "UPDATE recommendation SET match_type = 'UNSUPPORTED' WHERE id = 19"))
+				.isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23513"));
+		}
+		try (Connection restarted = 연결_설정(databasePath);
+			 Statement statement = restarted.createStatement();
+			 ResultSet result = statement.executeQuery("""
+				 SELECT t.id AS task_id, t.status AS task_status, r.status, r.match_type, r.google_event_id, r.google_calendar_id
+				 FROM recommendation r JOIN task t ON t.id = r.task_id WHERE r.id = 19
+				 """)) {
+			assertThat(result.next()).isTrue();
+			assertThat(result.getLong("task_id")).isEqualTo(11L);
+			assertThat(result.getString("task_status")).isEqualTo("CANCELED");
+			assertThat(result.getString("status")).isEqualTo("CANCELED");
+			assertThat(result.getString("match_type")).isEqualTo("GENERAL");
+			assertThat(result.getString("google_event_id")).isEqualTo("existing-event-id");
+			assertThat(result.getString("google_calendar_id")).isEqualTo("existing-calendar-id");
+			assertThat(result.next()).isFalse();
+		}
+	}
+
 	private void 기존_형식_DB_생성(Path databasePath) throws SQLException {
 		try (Connection connection = 연결_설정(databasePath); Statement statement = connection.createStatement()) {
 			statement.execute("CREATE TABLE users (id BIGINT PRIMARY KEY)");
@@ -87,9 +143,17 @@ class T09SchemaMigrationIntegrationTest {
 				CREATE TABLE task (
 				    id BIGINT PRIMARY KEY,
 				    user_id BIGINT NOT NULL,
+				    category VARCHAR(20) NOT NULL,
 				    preferred_date DATE,
+				    preferred_day_of_week VARCHAR(10),
 				    preferred_time_range VARCHAR(20),
+				    priority VARCHAR(10) NOT NULL,
 				    status VARCHAR(20) NOT NULL,
+				    CONSTRAINT ck_task_category CHECK (category IN ('STUDY', 'ASSIGNMENT', 'APPOINTMENT', 'PERSONAL')),
+				    CONSTRAINT ck_task_preferred_day_of_week CHECK (preferred_day_of_week IS NULL OR preferred_day_of_week IN ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY')),
+				    CONSTRAINT ck_task_preferred_time_range CHECK (preferred_time_range IS NULL OR preferred_time_range IN ('MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME')),
+				    CONSTRAINT ck_task_priority CHECK (priority IN ('HIGH', 'NORMAL', 'LOW')),
+				    CONSTRAINT ck_task_status CHECK (status IN ('UNSCHEDULED', 'SCHEDULED', 'COMPLETED', 'CANCELED')),
 				    CONSTRAINT fk_legacy_task_user FOREIGN KEY (user_id) REFERENCES users (id)
 				)
 				""");
@@ -98,18 +162,19 @@ class T09SchemaMigrationIntegrationTest {
 				    id BIGINT PRIMARY KEY,
 				    task_id BIGINT NOT NULL,
 				    google_event_id VARCHAR(255),
-				    status VARCHAR(20) NOT NULL,
+				    google_calendar_id VARCHAR(255),
+				    status ENUM('EXPIRED', 'PROPOSED', 'REJECTED', 'SELECTED', 'SYNCED', 'SYNC_FAILED') NOT NULL,
 				    CONSTRAINT fk_legacy_recommendation_task FOREIGN KEY (task_id) REFERENCES task (id)
 				)
 				""");
 			statement.execute("INSERT INTO users (id) VALUES (7)");
 			statement.execute("""
-				INSERT INTO task (id, user_id, preferred_date, preferred_time_range, status)
-				VALUES (11, 7, DATE '2026-10-22', 'EVENING', 'SCHEDULED')
+				INSERT INTO task (id, user_id, category, preferred_date, preferred_day_of_week, preferred_time_range, priority, status)
+				VALUES (11, 7, 'STUDY', DATE '2026-10-22', 'THURSDAY', 'EVENING', 'NORMAL', 'SCHEDULED')
 				""");
 			statement.execute("""
-				INSERT INTO recommendation (id, task_id, google_event_id, status)
-				VALUES (19, 11, 'existing-event-id', 'SYNCED')
+				INSERT INTO recommendation (id, task_id, google_event_id, google_calendar_id, status)
+				VALUES (19, 11, 'existing-event-id', 'existing-calendar-id', 'SYNCED')
 				""");
 		}
 	}

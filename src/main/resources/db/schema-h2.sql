@@ -28,9 +28,9 @@ CREATE TABLE IF NOT EXISTS preference (
     created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_preference_user FOREIGN KEY (user_id) REFERENCES users (id),
-    CONSTRAINT ck_preference_time_range CHECK (preferred_time_range IN ('MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME')),
-    CONSTRAINT ck_preference_density CHECK (schedule_density IN ('COMPACT', 'BALANCED', 'RELAXED')),
-    CONSTRAINT ck_preference_deadline_timing CHECK (deadline_timing IN ('ASAP', 'BALANCED', 'NEAR_DEADLINE'))
+    CONSTRAINT ck_preference_time_range_values CHECK (ARRAY_CONTAINS(ARRAY['MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME'], preferred_time_range)),
+    CONSTRAINT ck_preference_density_values CHECK (ARRAY_CONTAINS(ARRAY['COMPACT', 'BALANCED', 'RELAXED'], schedule_density)),
+    CONSTRAINT ck_preference_deadline_timing_values CHECK (ARRAY_CONTAINS(ARRAY['ASAP', 'BALANCED', 'NEAR_DEADLINE'], deadline_timing))
 );
 
 CREATE TABLE IF NOT EXISTS timetable_slot (
@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS timetable_slot (
     created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_timetable_slot_user FOREIGN KEY (user_id) REFERENCES users (id),
-    CONSTRAINT ck_timetable_slot_day_of_week CHECK (day_of_week IN ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY')),
-    CONSTRAINT ck_timetable_slot_color CHECK (color IN ('BLUE', 'MINT', 'PEACH', 'LAVENDER', 'ROSE', 'LEMON', 'LIME', 'AQUA', 'APRICOT', 'SLATE'))
+    CONSTRAINT ck_timetable_slot_day_of_week_values CHECK (ARRAY_CONTAINS(ARRAY['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'], day_of_week)),
+    CONSTRAINT ck_timetable_slot_color_values CHECK (ARRAY_CONTAINS(ARRAY['BLUE', 'MINT', 'PEACH', 'LAVENDER', 'ROSE', 'LEMON', 'LIME', 'AQUA', 'APRICOT', 'SLATE'], color))
 );
 
 CREATE TABLE IF NOT EXISTS task (
@@ -72,11 +72,11 @@ CREATE TABLE IF NOT EXISTS task (
     created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_task_user FOREIGN KEY (user_id) REFERENCES users (id),
-    CONSTRAINT ck_task_category CHECK (category IN ('STUDY', 'ASSIGNMENT', 'APPOINTMENT', 'PERSONAL')),
-    CONSTRAINT ck_task_preferred_day_of_week CHECK (preferred_day_of_week IS NULL OR preferred_day_of_week IN ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY')),
-    CONSTRAINT ck_task_preferred_time_range CHECK (preferred_time_range IS NULL OR preferred_time_range IN ('MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME')),
-    CONSTRAINT ck_task_priority CHECK (priority IN ('HIGH', 'NORMAL', 'LOW')),
-    CONSTRAINT ck_task_status CHECK (status IN ('UNSCHEDULED', 'SCHEDULED', 'COMPLETED', 'CANCELED'))
+    CONSTRAINT ck_task_category_values CHECK (ARRAY_CONTAINS(ARRAY['STUDY', 'ASSIGNMENT', 'APPOINTMENT', 'PERSONAL'], category)),
+    CONSTRAINT ck_task_preferred_day_of_week_values CHECK (preferred_day_of_week IS NULL OR ARRAY_CONTAINS(ARRAY['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'], preferred_day_of_week)),
+    CONSTRAINT ck_task_preferred_time_range_values CHECK (preferred_time_range IS NULL OR ARRAY_CONTAINS(ARRAY['MORNING', 'LUNCH', 'AFTERNOON', 'EVENING', 'ANYTIME'], preferred_time_range)),
+    CONSTRAINT ck_task_priority_values CHECK (ARRAY_CONTAINS(ARRAY['HIGH', 'NORMAL', 'LOW'], priority)),
+    CONSTRAINT ck_task_status_values CHECK (ARRAY_CONTAINS(ARRAY['UNSCHEDULED', 'SCHEDULED', 'COMPLETED', 'CANCELED'], status))
 );
 
 CREATE TABLE IF NOT EXISTS task_excluded_day (
@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS task_excluded_day (
     day_of_week VARCHAR(10) NOT NULL,
     PRIMARY KEY (task_id, day_of_week),
     CONSTRAINT fk_task_excluded_day_task FOREIGN KEY (task_id) REFERENCES task (id),
-    CONSTRAINT ck_task_excluded_day CHECK (day_of_week IN ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'))
+    CONSTRAINT ck_task_excluded_day_values CHECK (ARRAY_CONTAINS(ARRAY['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'], day_of_week))
 );
 
 CREATE TABLE IF NOT EXISTS task_excluded_date (
@@ -111,8 +111,8 @@ CREATE TABLE IF NOT EXISTS recommendation (
     updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_recommendation_user FOREIGN KEY (user_id) REFERENCES users (id),
     CONSTRAINT fk_recommendation_task FOREIGN KEY (task_id) REFERENCES task (id),
-    CONSTRAINT ck_recommendation_cancellation_status CHECK (status IN ('PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED')),
-    CONSTRAINT ck_recommendation_match_type CHECK (match_type IS NULL OR match_type IN ('EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'))
+    CONSTRAINT ck_recommendation_status_values CHECK (ARRAY_CONTAINS(ARRAY['PROPOSED', 'SELECTED', 'REJECTED', 'EXPIRED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED'], status)),
+    CONSTRAINT ck_recommendation_match_type_values CHECK (match_type IS NULL OR ARRAY_CONTAINS(ARRAY['EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'], match_type))
 );
 
 CREATE TABLE IF NOT EXISTS calendar_token (

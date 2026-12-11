@@ -33,7 +33,7 @@ class TimetableColorSchemaIntegrationTest {
 		try (Connection connection = 연결(path)) {
 			ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/schema-h2.sql"));
 			// 이 테스트가 방금 생성한 격리 DB만 예전 스키마로 구성한다. 실제 DB에 접근하지 않는다.
-			실행(connection, "ALTER TABLE timetable_slot DROP CONSTRAINT ck_timetable_slot_color");
+			실행(connection, "ALTER TABLE timetable_slot DROP CONSTRAINT ck_timetable_slot_color_values");
 			실행(connection, "ALTER TABLE timetable_slot DROP COLUMN color");
 			기존_행_생성(connection);
 			마이그레이션(connection);

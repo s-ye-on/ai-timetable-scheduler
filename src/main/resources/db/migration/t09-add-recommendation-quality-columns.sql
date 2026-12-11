@@ -6,5 +6,6 @@ ALTER TABLE task ADD COLUMN IF NOT EXISTS time_required BOOLEAN;
 ALTER TABLE task ADD COLUMN IF NOT EXISTS preferred_start_time TIME(0);
 
 ALTER TABLE recommendation ADD COLUMN IF NOT EXISTS match_type VARCHAR(32);
-ALTER TABLE recommendation ADD CONSTRAINT IF NOT EXISTS ck_recommendation_match_type
-    CHECK (match_type IS NULL OR match_type IN ('EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'));
+ALTER TABLE recommendation ADD CONSTRAINT IF NOT EXISTS ck_recommendation_match_type_values
+    CHECK (match_type IS NULL OR ARRAY_CONTAINS(ARRAY['EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'], match_type));
+ALTER TABLE recommendation DROP CONSTRAINT IF EXISTS ck_recommendation_match_type;
