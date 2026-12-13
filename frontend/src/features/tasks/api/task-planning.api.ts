@@ -3,7 +3,7 @@ import { parseHistory, parseTask } from '@/features/tasks/api/task-read.api';
 
 export interface RecommendationGeneration { message: string; recommendations: RecommendationRead[] }
 
-/** 분석·추천·최종 등록은 각각 명시적인 사용자 동작에서만 호출한다. */
+/** 일정 분석·추천 생성과 사용자가 선택한 후보의 최종 등록을 요청한다. */
 export class TaskPlanningApi {
   constructor(private readonly client: TaskReadClient) {}
   async analyze(message: string, durationOverrideMinutes?: number): Promise<TaskRead> {

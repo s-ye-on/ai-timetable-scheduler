@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AuthApiError, authClient } from '@/features/auth/api/auth-client';
 import type { AuthClient } from '@/features/auth/api/auth-client';
 import { AUTHENTICATED_HOME_PATH, AUTH_STORAGE_KEYS } from '@/features/auth/auth.constants';
@@ -67,7 +67,13 @@ function SessionCheck({ client, route, location, retry }: { client: AuthClient; 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [error, setError] = useState<AuthApiError | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const autoRecommendation = useRef<{ taskId: number; href: string } | null>(null);
   const present = client.hasSession();
+  useEffect(() => subscribeLocation(() => {
+    if (autoRecommendation.current && autoRecommendation.current.href !== getLocation()) {
+      autoRecommendation.current = null;
+    }
+  }), []);
   useEffect(() => {
     if (!present) {
       navigateApp(`/login?reason=${client.getSessionVersion() ? 'expired' : 'required'}&returnTo=${encodeURIComponent(route.href)}`, true);
@@ -92,6 +98,19 @@ function SessionCheck({ client, route, location, retry }: { client: AuthClient; 
     navigateApp(`/login?reason=${reason}`, true);
   }
 
+  function openNewTask(taskId: number) {
+    const href = `/#planner?taskId=${taskId}`;
+    autoRecommendation.current = { taskId, href };
+    navigateApp(href);
+  }
+
+  function takeAutoRecommendation(taskId: number) {
+    const pending = autoRecommendation.current;
+    if (!pending || pending.taskId !== taskId || pending.href !== getLocation()) return false;
+    autoRecommendation.current = null;
+    return true;
+  }
+
   if (!present || loggingOut) return <SessionNotice title={loggingOut ? '로그아웃 중이에요.' : '로그인 화면으로 이동하고 있어요.'} />;
   if (error) return <SessionNotice title={error.status === 403 ? '접근 권한을 확인해 주세요.' : '로그인 상태를 확인하지 못했어요.'}>
     <p role="alert">{error.message}</p>
@@ -100,7 +119,9 @@ function SessionCheck({ client, route, location, retry }: { client: AuthClient; 
   </SessionNotice>;
   if (!profile) return <SessionNotice title="로그인 상태를 확인하고 있어요." />;
   return <AppShell key={profile.id} profile={profile} route={route} location={location} onLogout={logout}>
-    {route.screen === 'home' ? <HomePage client={client} profile={profile} /> : route.screen === 'planner' ? <PlannerPage client={client} taskId={route.taskId} /> : route.screen === 'timetable' ? <TimetablePage client={client} /> : route.screen === 'onboarding' ? <OnboardingPage key={route.href} client={client} route={route} /> : <section className="card card-pad app-pending" aria-labelledby="pending-title">
+    {route.screen === 'home' ? <HomePage client={client} profile={profile} onTaskCreated={openNewTask} />
+      : route.screen === 'planner' ? <PlannerPage client={client} taskId={route.taskId} onTaskCreated={openNewTask} takeAutoRecommendation={takeAutoRecommendation} />
+      : route.screen === 'timetable' ? <TimetablePage client={client} /> : route.screen === 'onboarding' ? <OnboardingPage key={route.href} client={client} route={route} /> : <section className="card card-pad app-pending" aria-labelledby="pending-title">
       <span className="section-kicker">REACT 이식 진행 중</span>
       <h1 id="pending-title">{route.title}</h1>
       <p>{route.screen === 'not-found' ? '주소를 확인하거나 홈으로 돌아가 주세요.' : '이 화면의 기능은 후속 단계에서 연결할 예정이에요. 지금은 기존 플래너에서 이용해 주세요.'}</p>

@@ -15,10 +15,10 @@ beforeEach(() => {
 
 it('비어있거나_500자를_초과하는_입력은_분석하지_않는다', async () => {
   const fixture = mount(); const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(await screen.findByRole('button', { name: '추천 시간 찾기' }));
   expect(screen.getByRole('alert')).toHaveTextContent('분석할 일정 내용을 입력해 주세요.');
   await user.type(screen.getByLabelText('어떤 일정을 계획하고 있나요?'), '가'.repeat(501));
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   expect(screen.getByRole('alert')).toHaveTextContent('500자 이내로 입력해 주세요.');
   expect(fixture.transport.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
 });
@@ -39,9 +39,9 @@ it.each([
       await user.selectOptions(screen.getByRole('combobox', { name: '분' }), '30');
     }
   }
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   await screen.findByRole('region', { name: '알고리즘 공부' });
-  const posts = fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
+  const posts = fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language');
   expect(posts).toHaveLength(1);
   expect(JSON.parse(String(posts[0][1]?.body))).toStrictEqual(choice === null ? { message } : { message, durationOverrideMinutes: minutes });
   await user.click(screen.getByRole('link', { name: /새 일정 입력하기/ }));
@@ -55,7 +55,7 @@ it('직접_선택한_영_시간_영_분은_차단하고_삼십_분으로_고치�
   await user.click(screen.getByRole('button', { name: '직접 선택' }));
   const hours = screen.getByRole('combobox', { name: '시간' });
   const minutes = screen.getByRole('combobox', { name: '분' });
-  const submit = screen.getByRole('button', { name: /AI로 일정 분석하기/ });
+  const submit = screen.getByRole('button', { name: '추천 시간 찾기' });
   expect(within(minutes).getAllByRole('option').map((option) => option.textContent)).toEqual(['0분', '30분']);
   await user.selectOptions(hours, '0');
   await user.click(submit);
@@ -67,7 +67,7 @@ it('직접_선택한_영_시간_영_분은_차단하고_삼십_분으로_고치�
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await user.click(submit);
   expect(await screen.findByRole('region', { name: '알고리즘 공부' })).toBeVisible();
-  const posts = fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
+  const posts = fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language');
   expect(posts).toHaveLength(1);
   expect(JSON.parse(String(posts[0][1]?.body))).toStrictEqual({ message: '공부', durationOverrideMinutes: 30 });
 });
@@ -84,10 +84,10 @@ it.each([
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language' ? Promise.resolve(fixtureJson({ code, message: '민감한 원문은 표시 금지' }, status)) : original(path, options));
   mount(fixture); const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '모호한 요청');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(text);
   expect(screen.queryByText('민감한 원문은 표시 금지')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '추천 시간 찾기' })).not.toBeInTheDocument();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path)).toEqual(['/tasks/natural-language']);
   expect(window.location.hash).toBe('#planner');
 });
 
@@ -110,13 +110,12 @@ it.each([
   const user = userEvent.setup();
   const input = await screen.findByLabelText('어떤 일정을 계획하고 있나요?');
   await user.type(input, '수정할 일정 요청');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
 
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(message);
   expect(alert).not.toHaveTextContent('표시하면 안 되는 모델 문구');
   expect(input).toHaveValue('수정할 일정 요청');
-  expect(screen.queryByRole('button', { name: '추천 시간 찾기' })).not.toBeInTheDocument();
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([url]) => url)).toEqual([path]);
 });
 
@@ -128,7 +127,7 @@ it('이전_Task에서_새_분석으로_이동한_뒤_실패하면_이전_조건�
   await screen.findByText('저장된 추천 근거');
   await userEvent.click(screen.getByRole('link', { name: /새 일정 입력하기/ }));
   await userEvent.type(screen.getByLabelText('어떤 일정을 계획하고 있나요?'), '다른 요청');
-  await userEvent.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ })); await screen.findByRole('alert');
+  await userEvent.click(screen.getByRole('button', { name: '추천 시간 찾기' })); await screen.findByRole('alert');
   expect(screen.queryByRole('region', { name: '할 일 1' })).not.toBeInTheDocument();
   expect(screen.queryByText('저장된 추천 근거')).not.toBeInTheDocument();
 });
@@ -139,8 +138,8 @@ it.each(['문장', '소요 시간'])('분석_중복_클릭과_%s_변경_후_지�
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language' ? new Promise((resolve) => { release = resolve; }) : original(path, options));
   mount(fixture); const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
-  await user.dblClick(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
-  expect(screen.getByRole('button', { name: /분석하고 저장하는 중/ })).toBeDisabled();
+  await user.dblClick(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(screen.getByRole('button', { name: /일정을 분석하고 있어요/ })).toBeDisabled();
   if (field === '소요 시간') {
     await user.click(screen.getByRole('button', { name: '3시간' }));
   } else {
@@ -157,19 +156,113 @@ it('분석_통신_실패는_자동_재전송하지_않고_먼저_저장_목록_�
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language' ? Promise.reject(new TypeError('network secret must not appear')) : original(path, options));
   mount(fixture); const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('자동으로 다시 저장하지 않았어요');
   expect(screen.getByRole('link', { name: '저장한 할 일 확인하기' })).toBeVisible();
   expect(screen.queryByText(/network secret/)).not.toBeInTheDocument();
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language')).toHaveLength(1);
 });
 
-it('홈에서도_동일한_분석_API로_저장하고_추천은_자동_생성하지_않는다', async () => {
+it('홈에서_한_번_제출하면_추천까지_이어지고_이전_페이지나_저장된_일정을_열어도_재추천하지_않는다', async () => {
   window.history.replaceState(null, '', '/#home'); const fixture = mount();
   await userEvent.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
-  await userEvent.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await userEvent.dblClick(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByText('서버에서 확인한 추천 안내')).toBeVisible();
+  await screen.findByRole('heading', { name: '저장된 추천 후보' });
+  const posts = () => fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path);
+  expect(posts()).toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
+
+  await act(async () => window.history.back());
+  await screen.findByRole('heading', { name: '학생님, 오늘도 나답게.' });
+  await act(async () => window.history.forward());
+  await screen.findByRole('heading', { name: '저장된 추천 후보' });
+  expect(posts()).toHaveLength(2);
+
+  fixture.unmount();
+  mount(fixture);
+  await screen.findByRole('heading', { name: '저장된 추천 후보' });
+  expect(posts()).toHaveLength(2);
+  await userEvent.click(screen.getByRole('link', { name: /새 일정 입력하기/ }));
+  await userEvent.click(await screen.findByRole('link', { name: /알고리즘 공부/ }));
+  expect(await screen.findByRole('heading', { name: '저장된 추천 후보' })).toBeVisible();
+  expect(posts()).toHaveLength(2);
+});
+
+it.each(['새로고침', '화면_이동과_목록_복원'] as const)('추천_실행_전에_%s하면_추천_이력이_없어도_자동_실행하지_않는다', async (transition) => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  let releaseHistory: ((response: Response) => void) | undefined;
+  fixture.transport.mockImplementation((path, options) => {
+    if (path === '/tasks/7/recommendations?includeHistory=true' && !releaseHistory) {
+      return new Promise((resolve) => { releaseHistory = resolve; });
+    }
+    return original(path, options);
+  });
+  const view = mount(fixture);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   await screen.findByRole('region', { name: '알고리즘 공부' });
-  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+  await waitFor(() => expect(releaseHistory).toBeDefined());
+
+  if (transition === '새로고침') {
+    view.unmount();
+    mount(fixture);
+  } else {
+    await act(async () => navigateApp('/#planner'));
+    await user.click(await screen.findByRole('link', { name: /알고리즘 공부/ }));
+  }
+
+  await screen.findByText('저장된 추천 이력이 없어요');
+  await act(async () => releaseHistory!(fixtureJson([])));
+  expect(screen.getByRole('button', { name: '추천 시간 찾기' })).toBeEnabled();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+    .toEqual(['/tasks/natural-language']);
+});
+
+it('새_일정의_추천이_실패하면_저장한_조건을_유지하고_추천만_다시_요청한다', async () => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  let failed = false;
+  fixture.transport.mockImplementation((path, options) => {
+    if (path === '/tasks/7/recommendations' && !failed) {
+      failed = true;
+      return Promise.resolve(fixtureJson({ code: 'GOOGLE_CALENDAR_FREE_BUSY_FAILED' }, 502));
+    }
+    return original(path, options);
+  });
+  mount(fixture);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('할 일은 저장되어 있어요.');
+  expect(screen.getByRole('region', { name: '알고리즘 공부' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: '다시 추천받기' }));
+  expect(await screen.findByText('서버에서 확인한 추천 안내')).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+    .toEqual(['/tasks/natural-language', '/tasks/7/recommendations', '/tasks/7/recommendations']);
+});
+
+it('자동_추천_응답이_유실되면_상태를_조회해_이미_저장된_후보를_복원한다', async () => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  fixture.transport.mockImplementation(async (path, options) => {
+    if (path === '/tasks/7/recommendations') {
+      await original(path, options);
+      throw new TypeError('lost generation response');
+    }
+    return original(path, options);
+  });
+  mount(fixture);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('자동으로 다시 추천하지 않았어요');
+  expect(screen.getByRole('button', { name: '추천 시간 찾기' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: '저장된 작업 상태 확인하기' }));
+  expect(await screen.findByRole('heading', { name: '저장된 추천 후보' })).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+    .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
 });
 
 it('분석_저장_직후_서버가_저장한_제외_요일을_상세_화면에_표시한다', async () => {
@@ -182,16 +275,21 @@ it('분석_저장_직후_서버가_저장한_제외_요일을_상세_화면에_�
       const { scheduledStartAt: _start, scheduledEndAt: _end, ...created } = task;
       return fixtureJson(created, 201);
     }
+    if (path === '/tasks/7/recommendations' && options?.method === 'POST') {
+      return fixtureJson({ message: '추천할 시간이 없어요.', recommendations: [] });
+    }
     return read(path, options);
   });
   mount(fixture);
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '주말 빼고 영어공부 4시간');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   const detail = await screen.findByRole('region', { name: '영어공부' });
   expect(within(detail).getByText('토·일 제외')).toBeVisible();
   expect(fixture.transport.mock.calls.some(([path]) => path === '/tasks/7')).toBe(true);
-  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+  expect(await screen.findByText('조건에 맞는 추천 시간이 없어요')).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+    .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
 });
 
 it.each(['GOOGLE_CALENDAR_FREE_BUSY_FAILED', 'GOOGLE_OAUTH_TOKEN_REFRESH_FAILED'])('추천_%s를_빈_일정이나_추천_없음으로_표시하지_않는다', async (code) => {
@@ -260,7 +358,7 @@ it.each(['analysis', 'generation'] as const)('%s_중_로그아웃하면_늦은_�
   window.history.replaceState(null, '', kind === 'analysis' ? '/#planner' : '/#planner?taskId=1'); mount(fixture);
   if (kind === 'analysis') {
     await userEvent.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
-    await userEvent.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+    await userEvent.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   } else await userEvent.click(await screen.findByRole('button', { name: '추천 시간 찾기' }));
   await act(async () => { localStorage.clear(); window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage })); });
   await screen.findByRole('heading', { name: '다시 만나 반가워요.' });
@@ -335,19 +433,29 @@ function mount(fixture = planningFixture()) {
   return { ...fixture, ...render(<AppRoutes client={new AuthClient(localStorage, fixture.transport)} />) };
 }
 
-it('분석_Task저장_후_명시적인_별도_요청으로만_추천하고_등록하지_않는다', async () => {
-  const fixture = mount(); const user = userEvent.setup();
+it('분석_조건을_먼저_보여주고_추천을_한_번_자동_실행하며_등록하지_않는다', async () => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  let finishRecommendation!: () => Promise<void>;
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/7/recommendations'
+    ? new Promise((resolve, reject) => {
+      finishRecommendation = async () => { await original(path, options).then(resolve, reject); };
+    })
+    : original(path, options));
+  render(<AppRoutes client={new AuthClient(localStorage, fixture.transport)} />, { reactStrictMode: true });
+  const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '목요일 19시 10분에 알고리즘 공부 1시간');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   expect(await screen.findByRole('region', { name: '알고리즘 공부' })).toBeVisible();
   expect(window.location.hash).toBe('#planner?taskId=7');
   expect(screen.getByText('19:10:00 · 저녁')).toBeVisible();
-  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
-  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByRole('button', { name: '가능한 시간 찾는 중…' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '이 시간 선택' })).not.toBeInTheDocument();
+  await act(async () => finishRecommendation());
   expect(await screen.findByText('서버에서 확인한 추천 안내')).toBeVisible();
   expect(await screen.findByText('정확히 일치하는 시간대가 존재해요!')).toBeVisible();
   expect(screen.getByText('다른 대안도 있어요')).toBeVisible();
   expect(screen.getAllByLabelText(/추천 적합도/).map((node) => node.textContent)).toEqual(['92.9점추천 적합도', '85.7점추천 적합도']);
-  expect(fixture.transport.mock.calls.some(([path]) => String(path).endsWith('/select'))).toBe(false);
-  await waitFor(() => expect(fixture.transport.mock.calls.filter(([path, options]) => path === '/tasks/7/recommendations' && options?.method === 'POST')).toHaveLength(1));
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+    .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
 });

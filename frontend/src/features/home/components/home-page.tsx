@@ -15,14 +15,16 @@ import { RemoteReadNotice } from '@/shared/components/remote-read-notice';
 import { AppIcon } from '@/app/components/app-icon';
 import { TimetableIcon } from '@/features/timetable/components/timetable-icon';
 
-export function HomePage({ client, profile }: { client: SettingsClient; profile: UserProfile }) {
+export function HomePage({ client, profile, onTaskCreated }: {
+  client: SettingsClient; profile: UserProfile; onTaskCreated: (taskId: number) => void;
+}) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 60000); return () => window.clearInterval(timer); }, []);
   const apis = useMemo(() => ({ tasks: new TaskReadApi(client), timetable: new TimetableApi(client), preferences: new PreferenceApi(client), calendar: new CalendarApi(client) }), [client]);
   const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }).format(now);
   return <div className="home-page planning-ui"><div className="page-heading"><div className="home-greeting"><span className="greeting-dot" aria-hidden="true" /><div>
     <h1>{profile.name}님, 오늘도 나답게.</h1><p>수업도, 하고 싶은 일도. 나에게 맞는 속도로 계획해요.</p></div></div><time className="date-label" dateTime={seoulToday(now)}><AppIcon name="timetable" />{date}</time></div>
-    <PlannerComposer client={client} />
+    <PlannerComposer client={client} onTaskCreated={onTaskCreated} />
     <div className="home-grid"><HomeTimetable api={apis.timetable} now={now} /><aside className="right-rail">
       <ScheduledTasks api={apis.tasks} /><HomeCalendar api={apis.calendar} preferenceApi={apis.preferences} />
     </aside></div>

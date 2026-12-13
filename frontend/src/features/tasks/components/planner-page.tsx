@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { TaskRead, TaskReadClient, RecommendationRead } from '@/features/tasks/task.types';
 import { TASK_DAYS, TASK_DAY_LABELS } from '@/features/tasks/task.types';
 import { TaskReadApi, currentSync } from '@/features/tasks/api/task-read.api';
@@ -23,13 +23,24 @@ const TASK_LABELS = { UNSCHEDULED: '미확정', SCHEDULED: '일정 확정됨', C
 const CATEGORIES = { STUDY: '공부', ASSIGNMENT: '과제', APPOINTMENT: '약속', PERSONAL: '개인 일정' };
 const STATUS_LABELS = { PROPOSED: '저장된 후보 · 최신 검증 전', SELECTED: '선택됨 · 동기화 확인 필요', REJECTED: '제외된 후보', EXPIRED: '만료된 후보', SYNCED: 'Calendar 동기화 완료', SYNC_FAILED: 'Calendar 동기화 실패', CANCEL_PENDING: '일정 취소 확인 필요', CANCELED: '일정 취소 완료' };
 
-export function PlannerPage({ client, taskId }: { client: TaskReadClient; taskId?: number }) {
+export function PlannerPage({ client, taskId, onTaskCreated, takeAutoRecommendation }: {
+  client: TaskReadClient;
+  taskId?: number;
+  onTaskCreated: (taskId: number) => void;
+  takeAutoRecommendation: (taskId: number) => boolean;
+}) {
   const api = useMemo(() => new TaskReadApi(client), [client]);
   const [resolved, setResolved] = useState<TaskRead | null>(null);
   const [reopen, setReopen] = useState(0);
   const onResolved = useCallback((task: TaskRead) => { if (task.id === taskId) setResolved(task); }, [taskId]);
-  return <div className="planner-layout planning-ui"><SavedTasks key={`list:${taskId || 'none'}:${reopen}`} api={api} activeId={taskId} resolved={resolved?.id === taskId ? resolved : null} onReopen={() => { setResolved(null); setReopen((value) => value + 1); }} />
-    {taskId ? <RestoredTask key={`detail:${taskId}:${reopen}`} api={api} client={client} id={taskId} onResolved={onResolved} /> : <><div className="page-heading"><div><h1>나에게 맞는 시간 찾기</h1><p>편하게 입력하거나 저장한 할 일을 열어 이어서 계획해요.</p></div></div><PlannerComposer client={client} /></>}
+  function reopenTask() {
+    if (taskId) takeAutoRecommendation(taskId);
+    setResolved(null);
+    setReopen((value) => value + 1);
+  }
+  return <div className="planner-layout planning-ui"><SavedTasks key={`list:${taskId || 'none'}:${reopen}`} api={api} activeId={taskId} resolved={resolved?.id === taskId ? resolved : null} onReopen={reopenTask} />
+    {taskId ? <RestoredTask key={`detail:${taskId}:${reopen}`} api={api} client={client} id={taskId} onResolved={onResolved} takeAutoRecommendation={takeAutoRecommendation} />
+      : <><div className="page-heading"><div><h1>나에게 맞는 시간 찾기</h1><p>편하게 입력하거나 저장한 할 일을 열어 이어서 계획해요.</p></div></div><PlannerComposer client={client} onTaskCreated={onTaskCreated} /></>}
   </div>;
 }
 function SavedTasks({ api, activeId, resolved, onReopen }: { api: TaskReadApi; activeId?: number; resolved: TaskRead | null; onReopen: () => void }) {
@@ -44,7 +55,13 @@ function SavedTasks({ api, activeId, resolved, onReopen }: { api: TaskReadApi; a
     <button type="button" className="link-btn" onClick={query.refresh} disabled={query.loading}>할 일 목록 새로고침</button>
   </div></details>;
 }
-function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; client: TaskReadClient; id: number; onResolved: (task: TaskRead) => void }) {
+function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
+  api: TaskReadApi;
+  client: TaskReadClient;
+  id: number;
+  onResolved: (task: TaskRead) => void;
+  takeAutoRecommendation: (taskId: number) => boolean;
+}) {
   const readTask = useCallback(() => api.read(id), [api, id]); const readHistory = useCallback(() => api.history(id), [api, id]);
   const taskQuery = useRemoteRead(readTask); const history = useRemoteRead(readHistory); const task = taskQuery.data;
   const planning = useMemo(() => new TaskPlanningApi(client), [client]);
@@ -83,6 +100,7 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
   const current = task && !taskQuery.loading && !history.loading && !history.error && history.data ? currentSync(task, history.data) : null;
   const reserved = history.data?.some((item) => item.status === 'SELECTED' || item.status === 'SYNC_FAILED');
   const canChoose = task?.status === 'UNSCHEDULED' && !busy && !reading && !reserved;
+  const canGenerate = task?.status === 'UNSCHEDULED' && history.data !== null && !busy && !reserved && !failure?.uncertain;
   function submit(item: RecommendationRead, retry = false) {
     if (busy || reading || calendar.data !== true || registrationFailure?.manual) return;
     if (retry ? !current || current.id !== item.id || !item.syncRetryable || !['SELECTED', 'SYNC_FAILED'].includes(item.status)
@@ -91,10 +109,16 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
     void registration.run(() => planning.select(id, item.id)).finally(gate.finish);
   }
   function generate() {
-    if (!task || task.status !== 'UNSCHEDULED' || taskQuery.loading || history.loading || failure?.uncertain || busy || reserved) return;
+    if (!canGenerate) return;
     setSelectedId(null);
     void generation.run(() => planning.generate(id), () => { taskQuery.refresh(); history.refresh(); calendar.refresh(); });
   }
+  const generateForNewTask = useEffectEvent(() => {
+    if (takeAutoRecommendation(id) && history.data?.length === 0) generate();
+  });
+  useEffect(() => {
+    if (!taskQuery.loading && !history.loading) generateForNewTask();
+  }, [taskQuery.loading, history.loading]);
   const candidates = !generation.pending && !generation.error ? history.data?.filter((item) => item.status === 'PROPOSED').sort((a, b) => a.rank - b.rank || a.id - b.id) : null;
   const previous = history.data?.filter((item) => item.status !== 'PROPOSED');
   const excludedDays = TASK_DAYS.filter((day) => task?.excludedDaysOfWeek.includes(day));
@@ -105,7 +129,7 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
       {registrationFailure && current?.status !== 'SYNCED' && <div className="notice error" role="alert"><div><strong>{registrationFailure.title}</strong><p>{registrationFailure.message}</p></div></div>}
 
     <RemoteReadNotice {...taskQuery} label="할 일 상세를" onRetry={refresh} />
-    {task && <><div className="restored-inline" role="status"><TimetableIcon name="check" />저장된 할 일을 다시 불러왔어요.</div>
+    {task && <><div className="restored-inline" role="status"><TimetableIcon name="check" />저장된 일정 조건을 불러왔어요.</div>
       <section className="card card-pad task-detail" aria-labelledby="task-detail-title"><div className="analysis-header"><span className="task-symbol color-lavender"><TimetableIcon name="book" /></span><div className="od-fill"><h2 id="task-detail-title">{task.title}</h2><p>저장된 일정 조건이에요.</p></div><span className="badge neutral">{TASK_LABELS[task.status]}</span></div>
         {task.status !== 'UNSCHEDULED' && <div className="notice"><div><strong>{TASK_LABELS[task.status]}</strong><p>미확정 할 일과 구분하며 Calendar 등록 결과는 아래에서 확인해요.</p></div></div>}
         {task.status === 'SCHEDULED' && <div className="scheduled-detail">{task.scheduledStartAt && task.scheduledEndAt ? <p><strong>{taskDateLabel(task.scheduledStartAt)}</strong><br />{taskTimeLabel(task.scheduledStartAt)}–{taskTimeLabel(task.scheduledEndAt)}</p> : <p>확정 날짜·시간을 확인해 주세요.</p>}
@@ -120,12 +144,12 @@ function RestoredTask({ api, client, id, onResolved }: { api: TaskReadApi; clien
           <div><dt>허용 기간</dt><dd>{task.preferredStartDate || '시작 제한 없음'} ~ {task.preferredEndDate || '종료 제한 없음'}</dd></div><div><dt>마감일</dt><dd>{task.deadline || '마감 미지정'}</dd></div>
           <div><dt>중요도</dt><dd>{{ HIGH: '높음', NORMAL: '보통', LOW: '낮음' }[task.priority]}</dd></div>
           {task.description && <div className="full"><dt>저장된 설명</dt><dd>{task.description}</dd></div>}
-        </dl><div className="analysis-actions"><p>조건을 확인한 후 추천을 생성해요. 분석·추천만으로 일정이 확정되지 않아요.</p>
-          {task.status === 'UNSCHEDULED' && <button className="btn btn-primary" type="button" onClick={generate} disabled={busy || reserved || taskQuery.loading || history.loading || !!history.error || !!failure?.uncertain}>{generation.pending ? '가능한 시간 찾는 중…' : candidates?.length ? '다시 추천받기' : '추천 시간 찾기'}</button>}</div>
+        </dl><div className="analysis-actions"><p>분석한 조건을 확인하고 추천 후보에서 원하는 시간을 골라 주세요.</p>
+          {task.status === 'UNSCHEDULED' && <button className="btn btn-primary" type="button" onClick={generate} disabled={!canGenerate}>{generation.pending ? '가능한 시간 찾는 중…' : candidates?.length || generation.data || (failure && !failure.uncertain) ? '다시 추천받기' : '추천 시간 찾기'}</button>}</div>
       </section>
       <div className="notice" role="status">{calendar.data === false ? 'Google Calendar 미연동 상태예요. Google 일정은 충돌 검사에 포함되지 않아요. 추천은 가능하며 최종 등록에는 연결이 필요해요.' : calendar.data === true ? 'Google Calendar 일정을 반영해 추천해요. 후보를 확정할 때에는 최신 조건을 다시 검증해야 해요.' : 'Google Calendar 연결 상태를 확인 중이거나 확인하지 못했어요. 연결 여부를 추측하지 않으며, 추천 시 서버에서 일정을 확인해요.'}</div>
-      {generation.pending && <p className="notice" role="status">수업·선호와 현재 일정을 확인해 추천하고 있어요.</p>}
-      {failure && <div className="notice error" role="alert"><div><strong>{failure.title}</strong><p>{failure.message}</p><button className="btn btn-secondary btn-sm" type="button" onClick={refresh}>저장된 작업 상태 확인하기</button></div></div>}
+      {generation.pending && <p className="notice" role="status">시간표와 일정, 선호 조건을 확인해 가능한 시간을 찾고 있어요…</p>}
+      {failure && <div className="notice error" role="alert"><div><strong>{failure.title}</strong><p>할 일은 저장되어 있어요. {failure.message}</p><button className="btn btn-secondary btn-sm" type="button" onClick={refresh}>저장된 작업 상태 확인하기</button></div></div>}
       <section className="section-gap" aria-labelledby="history-title"><div className="result-heading"><div><h2 id="history-title">저장된 추천 이력</h2><p>후보 선택 후 최종 등록을 눌러야 최신 검증과 Calendar 등록을 진행해요.</p></div><button type="button" className="btn btn-secondary btn-sm" onClick={refresh} disabled={generation.pending || gate.pending || taskQuery.loading || history.loading}>작업 상태 새로고침</button></div>
         <p className="fit-help">추천 적합도는 규칙 기반 점수를 100점 척도로 표시한 값이며, 성공 확률이 아니에요.</p>
         {generation.data && <p className="notice recommendation-message" role="status">{generation.data.message}</p>}

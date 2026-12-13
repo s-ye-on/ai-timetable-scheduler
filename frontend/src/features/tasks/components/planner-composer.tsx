@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { AppIcon } from '@/app/components/app-icon';
-import { navigateApp } from '@/app/app-routing';
 import { TimetableIcon } from '@/features/timetable/components/timetable-icon';
 import type { TaskRead, TaskReadClient } from '@/features/tasks/task.types';
 import { TaskPlanningApi } from '@/features/tasks/api/task-planning.api';
@@ -12,7 +11,7 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTE_OPTIONS = [0, 30];
 type DurationChoice = (typeof DURATION_OPTIONS)[number];
 
-export function PlannerComposer({ client }: { client: TaskReadClient }) {
+export function PlannerComposer({ client, onTaskCreated }: { client: TaskReadClient; onTaskCreated: (taskId: number) => void }) {
   const api = useMemo(() => new TaskPlanningApi(client), [client]);
   const [message, setMessage] = useState(''); const [validation, setValidation] = useState('');
   const [durationChoice, setDurationChoice] = useState<DurationChoice | null>(null);
@@ -38,7 +37,7 @@ export function PlannerComposer({ client }: { client: TaskReadClient }) {
       setDurationError('소요 시간을 30분 이상으로 골라 주세요.');
       return;
     }
-    void action.run(() => api.analyze(message, minutes ?? undefined), (task) => navigateApp(`/#planner?taskId=${task.id}`));
+    void action.run(() => api.analyze(message, minutes ?? undefined), (task) => onTaskCreated(task.id));
   }
   return <section className="hero" aria-labelledby="composer-title"><div className="hero-title-row"><div><div className="section-kicker">A LITTLE PLAN, A BETTER DAY</div>
     <h2 id="composer-title">하고 싶은 일을,<br /><em>딱 맞는 일정</em>으로.</h2><p>편하게 말해 주세요. 내 수업과 선호에 맞춰 시간을 찾아볼게요.</p></div>
@@ -72,11 +71,11 @@ export function PlannerComposer({ client }: { client: TaskReadClient }) {
         </p>
         {durationError && <p className="field-error" id="duration-error" role="alert">{durationError}</p>}
       </fieldset>
-      <div className="composer-footer"><span id="analysis-help" className="small">{message.length}/500자 · AI가 조건을 분석하고 할 일을 저장해요.<br />추천은 분석 결과를 확인한 후 별도로 생성해요.</span>
-        <button className="btn btn-primary" type="submit" disabled={action.pending}>{action.pending ? '분석하고 저장하는 중…' : 'AI로 일정 분석하기'}<TimetableIcon name="next" /></button></div>
+      <div className="composer-footer"><span id="analysis-help" className="small">{message.length}/500자 · AI가 조건을 분석하고 할 일을 저장한 뒤 알맞은 시간을 찾아요.</span>
+        <button className="btn btn-primary" type="submit" disabled={action.pending}>{action.pending ? '일정을 분석하고 있어요…' : '추천 시간 찾기'}<TimetableIcon name="next" /></button></div>
       <p id="analysis-validation" className="field-error" role={validation ? 'alert' : undefined}>{validation}</p>
     </form>
-    {action.pending && <p role="status">AI 분석·할 일 저장 중이에요. 입력을 바꾸면 이전 응답으로 화면을 이동하지 않아요.</p>}
+    {action.pending && <p role="status">일정 조건을 분석하고 할 일을 저장 중이에요.</p>}
     {failure && <div className="notice error" role="alert"><div><strong>{failure.title}</strong><p>{failure.message}</p>{failure.uncertain && <a className="link-btn" href="/#planner">저장한 할 일 확인하기</a>}</div></div>}
     <div className="hero-bottom"><TimetableIcon name="info" />내가 선택하기 전에는 일정이 확정되지 않아요</div>
   </section>;

@@ -45,10 +45,8 @@ it('신규_가입부터_선택형_온보딩_미연동_추천_최종등록_홈_�
   expect(await screen.findByText('아직 확정된 일정이 없어요')).toBeVisible();
   expect(f.transport.mock.calls.some(([path]) => path === '/api/calendar/oauth/url')).toBe(false);
   await user.type(screen.getByLabelText('어떤 일정을 계획하고 있나요?'), '공부 1시간');
-  await user.click(screen.getByRole('button', { name: /AI로 일정 분석하기/ }));
-  await screen.findByRole('region', { name: '할 일 1' });
-  expect(f.transport.mock.calls.some(([path]) => path === '/tasks/1/recommendations')).toBe(false);
   await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await screen.findByRole('region', { name: '할 일 1' });
   await user.click(await screen.findByRole('button', { name: '이 시간 선택' }));
   expect(screen.getByRole('button', { name: 'Google Calendar에 등록' })).toBeDisabled();
   expect(f.transport.mock.calls.some(([path]) => String(path).endsWith('/select'))).toBe(false);
