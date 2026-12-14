@@ -32,6 +32,7 @@ export function parseHistory(body: unknown, taskId: number): RecommendationRead[
       || !validLocalDateTime(item.recommendedStartAt) || !validLocalDateTime(item.recommendedEndAt)
       || localDateTimeKey(item.recommendedStartAt) >= localDateTimeKey(item.recommendedEndAt)
       || !Number.isInteger(item.rank) || item.rank <= 0 || !Number.isInteger(item.score) || typeof item.syncRetryable !== 'boolean'
+      || (item.fitScore != null && (!Number.isFinite(item.fitScore) || item.fitScore < 0 || item.fitScore > 100))
       || item.reason !== null && typeof item.reason !== 'string'
       || ![null, 'EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'].includes(item.matchType)) throw new Error('Invalid recommendation history');
     return item;

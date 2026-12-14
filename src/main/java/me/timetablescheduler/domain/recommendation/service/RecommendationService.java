@@ -2,6 +2,7 @@ package me.timetablescheduler.domain.recommendation.service;
 
 import me.timetablescheduler.domain.recommendation.type.RecommendationMatchType;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -95,10 +96,16 @@ public class RecommendationService {
 				: exclusion, List.of());
 		}
 
+		var scorePolicy = recommendationPolicy.scorePolicyFor(task, preference, now.toLocalDate());
+		List<ScoredCandidate> rankedCandidates = topCandidates.stream()
+			.map(candidate -> new ScoredCandidate(candidate, scorePolicy.fitScore(candidate)))
+			.sorted(Comparator.comparing(ScoredCandidate::fitScore).reversed())
+			.toList();
 		List<Recommendation> recommendations = new ArrayList<>();
 
-		for (int i = 0; i < topCandidates.size(); i++) {
-			CandidateSlot candidate = topCandidates.get(i);
+		for (int i = 0; i < rankedCandidates.size(); i++) {
+			ScoredCandidate ranked = rankedCandidates.get(i);
+			CandidateSlot candidate = ranked.slot();
 
 			recommendations.add(Recommendation.create(
 				user,
@@ -108,7 +115,8 @@ public class RecommendationService {
 				i + 1,
 				candidate.score(),
 				candidate.reason(),
-				candidate.matchType()
+				candidate.matchType(),
+				ranked.fitScore()
 			));
 		}
 
@@ -311,9 +319,11 @@ public class RecommendationService {
 			if (next.isEmpty()) break;
 			selected.add(next.get());
 		}
-		// 최종 표시 순위와 동점 순서는 원래의 점수 안정 정렬로 복원한다.
+		// 최종 적합도가 동점이면 기존 원점수와 후보 순서를 유지한다.
 		return sorted.stream().filter(selected::contains).toList();
 	}
+
+	private record ScoredCandidate(CandidateSlot slot, BigDecimal fitScore) {}
 
 	private boolean addRepresentative(List<CandidateSlot> sorted, List<CandidateSlot> selected,
 		RecommendationMatchType type) {
@@ -366,7 +376,8 @@ public class RecommendationService {
 			recommendation.getReason(),
 			recommendation.getStatus(),
 			recommendation.isCalendarSyncRetryable(),
-			recommendation.getMatchType()
+			recommendation.getMatchType(),
+			recommendation.getFitScore()
 		);
 	}
 

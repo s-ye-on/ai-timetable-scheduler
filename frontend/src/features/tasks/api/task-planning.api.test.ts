@@ -35,6 +35,12 @@ it('표시만_140점_기준으로_소수점_한자리_환산한다', () => {
   expect([0, 70, 87, 130, 140].map(recommendationFit)).toEqual([0, 50, 62.1, 92.9, 100]);
 });
 
+it.each([-0.1, 100.1, NaN, '91.4'])('잘못된_추천_적합도_%s를_응답에서_거절한다', async (fitScore) => {
+  const recommendations = [{ ...fixtureRecommendation(1), fitScore }];
+  const request = vi.fn().mockResolvedValue({ message: '안내', recommendations });
+  await expect(new TaskPlanningApi({ authenticatedRequest: request }).generate(1)).rejects.toThrow();
+});
+
 it.each(['SYNCED', 'SYNC_FAILED', 'SELECTED'] as const)('등록_%s_응답을_성공으로_뭉개지_않고_서버_상태대로_반환한다', async (status) => {
   const item = fixtureRecommendation(1, status);
   const request = vi.fn().mockResolvedValue(item);

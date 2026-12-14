@@ -144,7 +144,9 @@ class RecommendationRequestIntentTest {
         var candidates = policy.generateCandidates(task, 하루_선호_설정_생성(), List.of(), List.of(), List.of(), NOW);
         assertEquals(1, candidates.size());
         assertEquals(DATE.plusDays(3).atTime(13,0), candidates.getFirst().startAt());
-        assertEquals(59, candidates.getFirst().score()); // 점심 전체포함 가점은 기존대로 0
+        assertEquals(89, candidates.getFirst().score()); // 점심을 벗어나도 정확한 시작 시각에는 30점을 준다.
+        assertTrue(candidates.getFirst().reason().contains("요청한 시작 시각과 일치합니다"));
+        assertFalse(candidates.getFirst().reason().contains("선호 시간대와 일치합니다"));
         assertFalse(policy.isSelectable(task, 하루_선호_설정_생성(), List.of(), List.of(), List.of(),
             DATE.plusDays(3).atTime(13,30), DATE.plusDays(3).atTime(15,30), NOW));
     }

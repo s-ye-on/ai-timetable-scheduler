@@ -11,6 +11,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -52,6 +53,9 @@ public class Recommendation {
 
 	@Column(nullable = false)
 	private Integer score;
+
+	@Column(precision = 4, scale = 1)
+	private BigDecimal fitScore;
 
 	@Column(nullable = false, length = 500)
 	private String reason;
@@ -121,8 +125,19 @@ public class Recommendation {
 		User user, Task task, LocalDateTime start, LocalDateTime end,
 		Integer rank, Integer score, String reason, RecommendationMatchType matchType
 	) {
+		return create(user, task, start, end, rank, score, reason, matchType, null);
+	}
+
+	public static Recommendation create(
+		User user, Task task, LocalDateTime start, LocalDateTime end,
+		Integer rank, Integer score, String reason, RecommendationMatchType matchType, BigDecimal fitScore
+	) {
+		if (fitScore != null && (fitScore.signum() < 0 || fitScore.compareTo(BigDecimal.valueOf(100)) > 0)) {
+			throw new RecommendationException(ExceptionCode.INVALID_RECOMMENDATION);
+		}
 		Recommendation recommendation = new Recommendation(user, task, start, end, rank, score, reason);
 		recommendation.matchType = matchType;
+		recommendation.fitScore = fitScore;
 		return recommendation;
 	}
 

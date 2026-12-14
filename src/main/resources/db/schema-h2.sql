@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS recommendation (
     recommended_end_at TIMESTAMP(6) NOT NULL,
     rank INTEGER NOT NULL,
     score INTEGER NOT NULL,
+    fit_score DECIMAL(4,1),
     reason VARCHAR(500) NOT NULL,
     status VARCHAR(20) NOT NULL,
     google_event_id VARCHAR(255),

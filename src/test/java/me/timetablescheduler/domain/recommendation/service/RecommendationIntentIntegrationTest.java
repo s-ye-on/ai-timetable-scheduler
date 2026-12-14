@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -54,7 +55,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @AutoConfigureMockMvc
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:t09-intent;MODE=MySQL;DB_CLOSE_DELAY=-1")
+@SpringBootTest(properties = {
+	"spring.datasource.url=jdbc:h2:mem:t09-intent;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
+	"spring.sql.init.mode=always",
+	"spring.jpa.hibernate.ddl-auto=validate"
+})
 class RecommendationIntentIntegrationTest {
 
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -84,6 +89,48 @@ class RecommendationIntentIntegrationTest {
 			LocalTime.of(9, 0), LocalTime.of(22, 0), 15,
 			ScheduleDensity.BALANCED, DeadlineTiming.BALANCED));
 		when(calendarService.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.<BusyBlock>of());
+	}
+
+	@Test
+	void 정확한_요청이_원점수_높은_대안보다_우선하고_저장된_적합도는_선호와_충돌이_바뀌어도_보존된다() throws Exception {
+		LocalDate today = LocalDate.of(2026, 10, 19);
+		Task task = tasks.save(Task.create(user, "저녁 약속", TaskCategory.APPOINTMENT, 60, today, null, null, null,
+			PreferredTimeRange.EVENING, null, TaskPriority.NORMAL, "오늘 저녁 7시에 약속", false, false, LocalTime.of(19, 0)));
+		Preference preference = preferences.findByUserId(user.getId()).orElseThrow();
+		preference.update(PreferredTimeRange.EVENING, LocalTime.of(19, 0), LocalTime.of(22, 0), 15,
+			ScheduleDensity.BALANCED, DeadlineTiming.BALANCED);
+		preferences.save(preference);
+		var tomorrowBusy = new BusyBlock(today.plusDays(1).atTime(17, 45), today.plusDays(1).atTime(18, 0));
+		when(calendarService.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.of(tomorrowBusy));
+
+		List<RecommendationResponse.Read> generated = recommendationService.recommend(user.getId(), task.getId()).recommendations();
+		assertThat(generated).extracting(RecommendationResponse.Read::recommendedStartAt)
+			.containsExactly(today.atTime(19, 0), today.plusDays(1).atTime(19, 0), today.atTime(20, 0));
+		assertThat(generated).extracting(RecommendationResponse.Read::score).containsExactly(95, 103, 80);
+		assertThat(generated).extracting(RecommendationResponse.Read::fitScore)
+			.containsExactly(new BigDecimal("91.4"), new BigDecimal("88.8"), new BigDecimal("69.0"));
+		assertThat(generated).extracting(RecommendationResponse.Read::rank).containsExactly(1, 2, 3);
+
+		when(calendarService.getCalendarBusyBlocksOrEmpty(any(), any(), any())).thenReturn(List.of(tomorrowBusy,
+			new BusyBlock(today.atTime(19, 0), today.atTime(19, 30))));
+		var alternatives = recommendationService.recommend(user.getId(), task.getId()).recommendations();
+		assertThat(alternatives).noneMatch(candidate -> candidate.matchType() == RecommendationMatchType.EXACT);
+		assertThat(alternatives.getFirst().fitScore()).isEqualByComparingTo("88.8");
+
+		preference.update(PreferredTimeRange.ANYTIME, LocalTime.of(9, 0), LocalTime.of(22, 0), 10,
+			ScheduleDensity.RELAXED, DeadlineTiming.ASAP);
+		preferences.save(preference);
+		assertThat(recommendationService.readByTask(user.getId(), task.getId(), true))
+			.anySatisfy(saved -> {
+				assertThat(saved.id()).isEqualTo(generated.getFirst().id());
+				assertThat(saved.status()).isEqualTo(RecommendationStatus.EXPIRED);
+				assertThat(saved.fitScore()).isEqualByComparingTo("91.4");
+				assertThat(saved.rank()).isEqualTo(1);
+			});
+		String bearer = "Bearer " + jwt.generateAccessToken(user.getEmail());
+		mvc.perform(get("/tasks/{id}/recommendations", task.getId()).header("Authorization", bearer))
+			.andExpect(status().isOk()).andExpect(jsonPath("$[0].fitScore").value(88.8))
+			.andExpect(jsonPath("$[0].rank").value(1));
 	}
 
 	@Test

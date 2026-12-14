@@ -31,6 +31,7 @@ public class RecommendationPolicy {
 	private final Clock clock;
 	private static final int BASE_SCORE = 50;
 	private static final int PREFERRED_TIME_RANGE_SCORE = 30;
+	private static final int ALTERNATIVE_TIME_RANGE_SCORE = 15;
 	private static final int CANDIDATE_SEARCH_INTERVAL_MINUTES = 30;
 	private static final int DENSITY_COMPACT_SCORE = 10;
 	private static final int DENSITY_BALANCED_SCORE = 10;
@@ -87,7 +88,7 @@ public class RecommendationPolicy {
 				}
 				int score = calculateScore(task, preference, start, end, scoringBusy, now.toLocalDate());
 				RecommendationMatchType type = classify(task, start, end);
-				String detail = buildReason(task, preference, start, end, scoringBusy, score);
+				String detail = buildReason(task, preference, start, end, scoringBusy);
 				String reason = describeRequest(task, type) + (detail.isBlank() ? "" : ", " + detail);
 				candidates.add(new CandidateSlot(start, end, score, reason, type));
 			}
@@ -110,10 +111,7 @@ public class RecommendationPolicy {
 	public String explainOriginalConditionExclusion(Task task, Preference preference,
 		List<TimetableSlot> timetableSlots, List<Task> scheduledTasks,
 		List<BusyBlock> calendarBusyBlocks, LocalDateTime now, boolean hasAlternatives) {
-		boolean hasRequest = task.getPreferredDate() != null || task.getPreferredDayOfWeek() != null
-			|| task.getPreferredStartTime() != null || (task.getPreferredTimeRange() != null
-				&& task.getPreferredTimeRange() != PreferredTimeRange.ANYTIME);
-		if (!hasRequest) return "";
+		if (!hasRequestedDateOrTime(task)) return "";
 		// 조회 실패를 빈 일정이나 충돌로 설명하지 않는다.
 		if (calendarBusyBlocks == null) return "";
 		List<LocalDate> allowedDates = resolveCandidateDates(task, now.toLocalDate());
@@ -282,16 +280,25 @@ public class RecommendationPolicy {
 	}
 
 	private RecommendationMatchType classify(Task task, LocalDateTime start, LocalDateTime end) {
-		boolean hasDate = task.getPreferredDate() != null || task.getPreferredDayOfWeek() != null;
-		boolean hasTime = task.getPreferredStartTime() != null || (task.getPreferredTimeRange() != null
-			&& task.getPreferredTimeRange() != PreferredTimeRange.ANYTIME);
-		if (!hasDate && !hasTime) return RecommendationMatchType.GENERAL;
+		if (!hasRequestedDateOrTime(task)) return RecommendationMatchType.GENERAL;
 		boolean dateMatches = matchesRequestedDate(task, start.toLocalDate());
 		boolean timeMatches = matchesRequestedTime(task, start, end);
 		if (dateMatches && timeMatches) return RecommendationMatchType.EXACT;
 		if (dateMatches) return RecommendationMatchType.TIME_CHANGED;
 		if (timeMatches) return RecommendationMatchType.DATE_CHANGED;
 		return RecommendationMatchType.DATE_AND_TIME_CHANGED;
+	}
+
+	private boolean hasRequestedDateOrTime(Task task) {
+		return task.getPreferredDate() != null || task.getPreferredDayOfWeek() != null || hasRequestedTime(task);
+	}
+
+	private boolean hasRequestedTime(Task task) {
+		return task.getPreferredStartTime() != null || hasTimeRange(task.getPreferredTimeRange());
+	}
+
+	private boolean hasTimeRange(PreferredTimeRange range) {
+		return range != null && range != PreferredTimeRange.ANYTIME;
 	}
 
 	private String describeRequest(Task task, RecommendationMatchType type) {
@@ -423,38 +430,59 @@ public class RecommendationPolicy {
 		List<BusyBlock> busyBlocks,
 		LocalDate baseDate
 	) {
-		int score = BASE_SCORE;
-
-		PreferredTimeRange effectiveTimeRange = task.getPreferredTimeRange() != null
-			? task.getPreferredTimeRange()
-			: preference.getPreferredTimeRange();
-
-		score += calculatePreferredTimeRangeScore(effectiveTimeRange, start, end);
-
-		if (task.getDeadline() != null) {
-			score += calculateDeadlineScore(task, preference, start.toLocalDate(), baseDate);
-		}
-
-		score += calculatePriorityScore(task, start.toLocalDate(), baseDate);
-		score += calculateDensityScore(preference, start, end, busyBlocks);
-
-		return score;
+		return BASE_SCORE
+			+ calculateTimeScore(task, preference, start, end)
+			+ calculateDateScore(task, preference, start.toLocalDate(), baseDate)
+			+ calculateDensityScore(preference, start, end, busyBlocks);
 	}
 
-	private int calculatePreferredTimeRangeScore(
-		PreferredTimeRange preferredTimeRange,
-		LocalDateTime start,
-		LocalDateTime end
-	) {
-		if (preferredTimeRange == null || preferredTimeRange == PreferredTimeRange.ANYTIME) {
-			return 0;
+	public RecommendationScorePolicy scorePolicyFor(Task task, Preference preference, LocalDate baseDate) {
+		int maximumTimeScore = task.getPreferredStartTime() != null || hasTimeRange(effectiveTimeRange(task, preference))
+			? PREFERRED_TIME_RANGE_SCORE : 0;
+		int maximumDeadlineScore = task.getDeadline() == null ? 0 : switch (preference.getDeadlineTiming()) {
+			case ASAP -> DEADLINE_ASAP_MAX_SCORE;
+			case NEAR_DEADLINE -> DEADLINE_NEAR_MAX_SCORE;
+			case BALANCED -> DEADLINE_BALANCED_MAX_SCORE;
+		};
+		int maximumDensityScore = switch (preference.getScheduleDensity()) {
+			case COMPACT -> DENSITY_COMPACT_SCORE;
+			case BALANCED -> DENSITY_BALANCED_SCORE;
+			case RELAXED -> DENSITY_RELAXED_SCORE;
+		};
+		int maximum = BASE_SCORE + maximumTimeScore + maximumDeadlineScore
+			+ task.getPriority().calculateDateScore(0) + maximumDensityScore;
+		if (!hasRequestedDateOrTime(task)) {
+			return new RecommendationScorePolicy(maximum, 0);
 		}
 
-		if (matchesPreferredTimeRange(preferredTimeRange, start, end)) {
-			return PREFERRED_TIME_RANGE_SCORE;
-		}
+		// 충돌이나 실제 후보 목록과 무관하게, 요청 조건에서 보장되는 점수만 계산한다.
+		int minimumDateScore = resolveCandidateDates(task, baseDate).stream()
+			.filter(date -> matchesRequestedDate(task, date))
+			.mapToInt(date -> calculateDateScore(task, preference, date, baseDate))
+			.min()
+			.orElse(0);
+		int exactMinimum = BASE_SCORE + (hasRequestedTime(task) ? PREFERRED_TIME_RANGE_SCORE : 0)
+			+ minimumDateScore;
+		return new RecommendationScorePolicy(maximum, maximum - exactMinimum + 1);
+	}
 
-		return 0;
+	private int calculateDateScore(Task task, Preference preference, LocalDate date, LocalDate baseDate) {
+		int deadlineScore = task.getDeadline() == null ? 0 : calculateDeadlineScore(task, preference, date, baseDate);
+		return deadlineScore + calculatePriorityScore(task, date, baseDate);
+	}
+
+	private int calculateTimeScore(Task task, Preference preference, LocalDateTime start, LocalDateTime end) {
+		if (task.getPreferredStartTime() != null) {
+			if (task.getPreferredStartTime().equals(start.toLocalTime())) {
+				return PREFERRED_TIME_RANGE_SCORE;
+			}
+			return matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end) ? ALTERNATIVE_TIME_RANGE_SCORE : 0;
+		}
+		return matchesPreferredTimeRange(effectiveTimeRange(task, preference), start, end) ? PREFERRED_TIME_RANGE_SCORE : 0;
+	}
+
+	private PreferredTimeRange effectiveTimeRange(Task task, Preference preference) {
+		return task.getPreferredTimeRange() != null ? task.getPreferredTimeRange() : preference.getPreferredTimeRange();
 	}
 
 	private boolean matchesPreferredTimeRange(
@@ -462,7 +490,7 @@ public class RecommendationPolicy {
 		LocalDateTime start,
 		LocalDateTime end
 	) {
-		if (preferredTimeRange == null || preferredTimeRange == PreferredTimeRange.ANYTIME) {
+		if (!hasTimeRange(preferredTimeRange)) {
 			return false;
 		}
 
@@ -565,18 +593,17 @@ public class RecommendationPolicy {
 		Preference preference,
 		LocalDateTime start,
 		LocalDateTime end,
-		List<BusyBlock> busyBlocks,
-		int score
+		List<BusyBlock> busyBlocks
 	) {
 		List<String> reasons = new ArrayList<>();
 
-		PreferredTimeRange effectiveTimeRange = task.getPreferredTimeRange() != null
-			? task.getPreferredTimeRange()
-			: preference.getPreferredTimeRange();
-
-		if (effectiveTimeRange != null
-			&& effectiveTimeRange != PreferredTimeRange.ANYTIME
-			&& matchesPreferredTimeRange(effectiveTimeRange, start, end)) {
+		if (task.getPreferredStartTime() != null) {
+			if (task.getPreferredStartTime().equals(start.toLocalTime())) {
+				reasons.add("요청한 시작 시각과 일치합니다");
+			} else if (matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end)) {
+				reasons.add("요청 시간대 안에서 다른 시작 시각을 찾았습니다");
+			}
+		} else if (matchesPreferredTimeRange(effectiveTimeRange(task, preference), start, end)) {
 			reasons.add("선호 시간대와 일치합니다");
 		}
 

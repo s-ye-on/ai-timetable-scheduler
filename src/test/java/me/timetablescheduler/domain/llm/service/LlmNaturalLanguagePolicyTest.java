@@ -295,25 +295,30 @@ class LlmNaturalLanguagePolicyTest {
     }
 
     @Test
-    void G04_자동_시간대의_30점은_전체_구간에_적용하고_정확_시각은_별도로_분류한다() {
+    void G04_정확_시각은_30점이고_정규화한_시간대_내_대안은_15점을_받는다() {
         fixture.raw = 응답("공부", null, DayOfWeek.THURSDAY, null, null, LocalTime.of(19, 10), false, false, null);
         var result = 분석("목요일 19시 10분에 공부하고 싶어");
         var slots = 정책().generateCandidates(Task_생성(result), 선호_생성(), List.of(), List.of());
         var exact = slots.stream().filter(c -> c.startAt().equals(LocalDate.of(2026, 10, 22).atTime(19, 10))).findFirst().orElseThrow();
         assertThat(exact.score()).isEqualTo(89);
         assertThat(exact.matchType()).isEqualTo(RecommendationMatchType.EXACT);
-        assertThat(slots).anySatisfy(c -> {
-            assertThat(c.startAt()).isEqualTo(LocalDate.of(2026, 10, 22).atTime(19, 30));
-            assertThat(c.score()).isEqualTo(89);
-            assertThat(c.matchType()).isEqualTo(RecommendationMatchType.TIME_CHANGED);
-        });
+        assertThat(slots).filteredOn(c -> c.startAt().equals(LocalDate.of(2026, 10, 22).atTime(19, 30)))
+            .singleElement().satisfies(c -> {
+                assertThat(c.score()).isEqualTo(74);
+                assertThat(c.matchType()).isEqualTo(RecommendationMatchType.TIME_CHANGED);
+            });
         fixture.raw = 응답("공부", null, DayOfWeek.THURSDAY, null, null, LocalTime.of(21, 30), false, false, null);
         var late = 분석("목요일 21시 30분에 공부 1시간");
         var latePreference = Preference.create(사용자(), PreferredTimeRange.ANYTIME, LocalTime.of(9, 0),
             LocalTime.of(23, 0), 0, ScheduleDensity.BALANCED, DeadlineTiming.BALANCED);
-        var over = 정책().generateCandidates(Task_생성(late), latePreference, List.of(), List.of()).stream()
-            .filter(c -> c.startAt().equals(LocalDate.of(2026, 10, 22).atTime(21, 30))).findFirst().orElseThrow();
-        assertThat(over.score()).isEqualTo(59);
+        var lateSlots = 정책().generateCandidates(Task_생성(late), latePreference, List.of(), List.of());
+        assertThat(lateSlots).filteredOn(c -> c.startAt().equals(LocalDate.of(2026, 10, 22).atTime(21, 30)))
+            .singleElement().satisfies(c -> {
+                assertThat(c.score()).isEqualTo(89);
+                assertThat(c.reason()).contains("요청한 시작 시각과 일치합니다");
+            });
+        assertThat(lateSlots).filteredOn(c -> c.startAt().equals(LocalDate.of(2026, 10, 22).atTime(22, 0)))
+            .singleElement().satisfies(c -> assertThat(c.score()).isEqualTo(59));
     }
 
     private ParsedTaskResponse 분석(String source) { return service.parseTask(new LlmParseRequest(source)); }

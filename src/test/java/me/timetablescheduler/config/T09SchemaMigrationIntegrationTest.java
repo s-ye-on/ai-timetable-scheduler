@@ -22,6 +22,32 @@ class T09SchemaMigrationIntegrationTest {
 	Path temporaryDirectory;
 
 	@Test
+	void 추천_적합도_마이그레이션을_반복해도_기존_행과_신규_점수가_유지된다() throws Exception {
+		Path databasePath = temporaryDirectory.resolve("recommendation-fit-score");
+		기존_형식_DB_생성(databasePath);
+		var migration = new ClassPathResource("db/migration/add-recommendation-fit-score.sql");
+		try (Connection connection = 연결_설정(databasePath)) {
+			ScriptUtils.executeSqlScript(connection, migration);
+			SQL_실행(connection, "INSERT INTO recommendation (id, task_id, status, fit_score) VALUES (20, 11, 'PROPOSED', 91.4)");
+		}
+		try (Connection restarted = 연결_설정(databasePath)) {
+			ScriptUtils.executeSqlScript(restarted, migration);
+			try (Statement statement = restarted.createStatement();
+				 ResultSet rows = statement.executeQuery("SELECT id, status, google_event_id, fit_score FROM recommendation ORDER BY id")) {
+				assertThat(rows.next()).isTrue();
+				assertThat(rows.getLong("id")).isEqualTo(19L);
+				assertThat(rows.getString("status")).isEqualTo("SYNCED");
+				assertThat(rows.getString("google_event_id")).isEqualTo("existing-event-id");
+				assertThat(rows.getObject("fit_score")).isNull();
+				assertThat(rows.next()).isTrue();
+				assertThat(rows.getLong("id")).isEqualTo(20L);
+				assertThat(rows.getBigDecimal("fit_score")).isEqualByComparingTo("91.4");
+				assertThat(rows.next()).isFalse();
+			}
+		}
+	}
+
+	@Test
 	void 기존_파일_DB에_T09_열을_비파괴적으로_추가하고_재시작_후에도_기존_행을_보존한다() throws Exception {
 		Path databasePath = temporaryDirectory.resolve("legacy-t09");
 		기존_형식_DB_생성(databasePath);

@@ -66,6 +66,9 @@ class RecommendationServiceTest {
 		userReader = Mockito.mock(UserReader.class);
 		recommendationPolicy = Mockito.mock(RecommendationPolicy.class);
 		Mockito.doCallRealMethod().when(recommendationPolicy).resolveCandidateDates(Mockito.any(), Mockito.any());
+		when(recommendationPolicy.scorePolicyFor(Mockito.any(), Mockito.any(), Mockito.any()))
+			.thenAnswer(call -> new RecommendationPolicy(CLOCK).scorePolicyFor(
+				call.getArgument(0), call.getArgument(1), call.getArgument(2)));
 		calendarService = Mockito.mock(CalendarService.class);
 		recommendationService = new RecommendationService(
 			recommendationRepository,
@@ -444,7 +447,7 @@ class RecommendationServiceTest {
 			null,
 			null,
 			null,
-			TaskPriority.NORMAL,
+			TaskPriority.HIGH,
 			"월요일에 과제할 시간 잡아줘"
 		);
 	}

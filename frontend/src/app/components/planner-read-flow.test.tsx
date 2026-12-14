@@ -119,6 +119,7 @@ it('목록을_선택하면_Task와_전체_이력을_조회하고_최종_등록_�
   expect(window.location.hash).toBe('#planner?taskId=1');
   expect(screen.getByText('기존 날짜 제한 정책 유지')).toBeVisible();
   expect(screen.queryByText('130')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('추천 적합도 92.9점')).toBeVisible();
   expect(screen.getByRole('button', { name: '이 시간 선택' })).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByRole('button', { name: 'Google Calendar에 등록' })).toBeDisabled();
   expect(fixture.transport.mock.calls.map(([path]) => path)).toContain('/tasks/1/recommendations?includeHistory=true');

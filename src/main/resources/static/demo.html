@@ -1659,7 +1659,7 @@
 				${renderCalendarValidationNotice()}
 				<dl class="kv">
 					<dt>추천 시간</dt><dd>${formatDateTimeRange(recommendation.recommendedStartAt, recommendation.recommendedEndAt)}</dd>
-					<dt>추천 적합도</dt><dd>${formatSuitabilityScore(recommendation.score)}</dd>
+					<dt>추천 적합도</dt><dd>${formatSuitabilityScore(recommendation)}</dd>
 				</dl>
 				<div class="reason-heading">서버 계산 근거</div>
 				<ul class="reason-list">
@@ -2054,7 +2054,10 @@
 		return "기존 Task: 시간대 가점";
 	}
 
-	function formatSuitabilityScore(score) {
+	function formatSuitabilityScore({ fitScore, score }) {
+		if (Number.isFinite(fitScore)) {
+			return `${fitScore.toFixed(1)}점`;
+		}
 		if (!Number.isFinite(Number(score))) {
 			return "-";
 		}

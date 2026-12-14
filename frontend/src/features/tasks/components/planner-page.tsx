@@ -151,7 +151,7 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
       {generation.pending && <p className="notice" role="status">시간표와 일정, 선호 조건을 확인해 가능한 시간을 찾고 있어요…</p>}
       {failure && <div className="notice error" role="alert"><div><strong>{failure.title}</strong><p>할 일은 저장되어 있어요. {failure.message}</p><button className="btn btn-secondary btn-sm" type="button" onClick={refresh}>저장된 작업 상태 확인하기</button></div></div>}
       <section className="section-gap" aria-labelledby="history-title"><div className="result-heading"><div><h2 id="history-title">저장된 추천 이력</h2><p>후보 선택 후 최종 등록을 눌러야 최신 검증과 Calendar 등록을 진행해요.</p></div><button type="button" className="btn btn-secondary btn-sm" onClick={refresh} disabled={generation.pending || gate.pending || taskQuery.loading || history.loading}>작업 상태 새로고침</button></div>
-        <p className="fit-help">추천 적합도는 규칙 기반 점수를 100점 척도로 표시한 값이며, 성공 확률이 아니에요.</p>
+        <p className="fit-help">추천 적합도는 요청하신 조건을 우선하고, 평소 선호와 다른 일정도 고려한 후보 비교 점수예요. 일정의 성공 확률과는 별개예요.</p>
         {generation.data && <p className="notice recommendation-message" role="status">{generation.data.message}</p>}
         <RemoteReadNotice {...history} label="추천 이력을" onRetry={refresh} />
         {candidates && candidates.length === 0 && generation.data && <div className="card empty"><h3>조건에 맞는 추천 시간이 없어요</h3><p>필수 조건은 임의로 바꾸지 않았어요. 새 요청을 입력하거나 조건과 선호를 확인해 주세요.</p></div>}

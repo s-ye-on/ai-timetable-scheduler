@@ -389,7 +389,7 @@ it('서버_rank순을_유지하고_대안_GENERAL_null을_EXACT로_오인하지_
   expect(within(cards[1]).getByText('원조건 없음')).toBeVisible();
   expect(screen.queryByText('정확히 일치하는 시간대가 존재해요!')).not.toBeInTheDocument();
   expect(screen.queryByText('140')).not.toBeInTheDocument();
-  expect(screen.getByText(/성공 확률이 아니에요/)).toBeVisible();
+  expect(screen.getByText(/후보 비교 점수예요/)).toBeVisible();
 });
 
 it('필수_선호_허용기간_마감과_정확시각은_서버에_저장된_값으로_표시한다', async () => {
@@ -420,8 +420,8 @@ function planningFixture() {
       return fixtureJson(created, 201);
     }
     if (path === '/tasks/7/recommendations' && options?.method === 'POST') {
-      const candidates = [{ ...fixtureRecommendation(7, 'PROPOSED', 72), rank: 2, score: 120, matchType: 'TIME_CHANGED' as const },
-        { ...fixtureRecommendation(7, 'PROPOSED', 71), rank: 1, score: 130, matchType: 'EXACT' as const }];
+      const candidates = [{ ...fixtureRecommendation(7, 'PROPOSED', 72), rank: 2, score: 103, fitScore: 88.8, matchType: 'DATE_CHANGED' as const },
+        { ...fixtureRecommendation(7, 'PROPOSED', 71), rank: 1, score: 95, fitScore: 91.4, matchType: 'EXACT' as const }];
       fixture.histories[7] = candidates;
       return fixtureJson({ message: '서버에서 확인한 추천 안내', recommendations: candidates });
     }
@@ -455,7 +455,7 @@ it('분석_조건을_먼저_보여주고_추천을_한_번_자동_실행하며_�
   expect(await screen.findByText('서버에서 확인한 추천 안내')).toBeVisible();
   expect(await screen.findByText('정확히 일치하는 시간대가 존재해요!')).toBeVisible();
   expect(screen.getByText('다른 대안도 있어요')).toBeVisible();
-  expect(screen.getAllByLabelText(/추천 적합도/).map((node) => node.textContent)).toEqual(['92.9점추천 적합도', '85.7점추천 적합도']);
+  expect(screen.getAllByLabelText(/추천 적합도/).map((node) => node.textContent)).toEqual(['91.4점추천 적합도', '88.8점추천 적합도']);
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
     .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
 });

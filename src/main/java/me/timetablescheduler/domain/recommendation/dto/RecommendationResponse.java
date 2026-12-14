@@ -1,5 +1,6 @@
 package me.timetablescheduler.domain.recommendation.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import me.timetablescheduler.domain.recommendation.type.RecommendationMatchType;
 import java.util.List;
@@ -24,7 +25,8 @@ public sealed interface RecommendationResponse
 		String reason,
 		RecommendationStatus status,
 		boolean syncRetryable,
-		RecommendationMatchType matchType
+		RecommendationMatchType matchType,
+		BigDecimal fitScore
 	) implements RecommendationResponse {
 	}
 }
