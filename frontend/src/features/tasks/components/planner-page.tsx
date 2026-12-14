@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { TaskRead, TaskReadClient, RecommendationRead } from '@/features/tasks/task.types';
 import { TASK_DAYS, TASK_DAY_LABELS } from '@/features/tasks/task.types';
 import { TaskReadApi, currentSync } from '@/features/tasks/api/task-read.api';
+import { TaskRescheduleAction } from '@/features/tasks/components/task-reschedule';
 import { TaskSyncBadge } from '@/features/tasks/components/task-sync-badge';
 import { PlannerComposer } from '@/features/tasks/components/planner-composer';
 import { TaskPlanningApi, type RecommendationGeneration } from '@/features/tasks/api/task-planning.api';
@@ -97,6 +98,8 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
   }, [check, taskQuery, history, calendar, gate]);
   const reading = taskQuery.loading || history.loading || calendar.loading || !!taskQuery.error || !!history.error || !!calendar.error;
   const busy = generation.pending || gate.pending || gate.requiresCheck || !!check;
+  const [moveNotice, setMoveNotice] = useState(false);
+  function refreshSchedule() { taskQuery.refresh(); history.refresh(); calendar.refresh(); }
   const current = task && !taskQuery.loading && !history.loading && !history.error && history.data ? currentSync(task, history.data) : null;
   const reserved = history.data?.some((item) => item.status === 'SELECTED' || item.status === 'SYNC_FAILED');
   const canChoose = task?.status === 'UNSCHEDULED' && !busy && !reading && !reserved;
@@ -130,10 +133,14 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
 
     <RemoteReadNotice {...taskQuery} label="할 일 상세를" onRetry={refresh} />
     {task && <><div className="restored-inline" role="status"><TimetableIcon name="check" />저장된 일정 조건을 불러왔어요.</div>
-      <section className="card card-pad task-detail" aria-labelledby="task-detail-title"><div className="analysis-header"><span className="task-symbol color-lavender"><TimetableIcon name="book" /></span><div className="od-fill"><h2 id="task-detail-title">{task.title}</h2><p>저장된 일정 조건이에요.</p></div><span className="badge neutral">{TASK_LABELS[task.status]}</span></div>
+      <section className="card card-pad task-detail" aria-labelledby="task-detail-title"><div className="analysis-header"><span className="task-symbol color-lavender"><TimetableIcon name="book" /></span><div className="od-fill"><h2 id="task-detail-title">{task.title}</h2><p>{current?.rescheduledStartAt ? '처음 분석한 요청 조건과 변경된 확정 시간을 함께 보여드려요.' : '저장된 일정 조건이에요.'}</p></div><span className="badge neutral">{TASK_LABELS[task.status]}</span></div>
         {task.status !== 'UNSCHEDULED' && <div className="notice"><div><strong>{TASK_LABELS[task.status]}</strong><p>미확정 할 일과 구분하며 Calendar 등록 결과는 아래에서 확인해요.</p></div></div>}
         {task.status === 'SCHEDULED' && <div className="scheduled-detail">{task.scheduledStartAt && task.scheduledEndAt ? <p><strong>{taskDateLabel(task.scheduledStartAt)}</strong><br />{taskTimeLabel(task.scheduledStartAt)}–{taskTimeLabel(task.scheduledEndAt)}</p> : <p>확정 날짜·시간을 확인해 주세요.</p>}
-          <TaskSyncBadge task={task} history={history.data} loading={history.loading} error={history.error} /></div>}
+          <TaskSyncBadge task={task} history={history.data} loading={history.loading} error={history.error} />
+          {moveNotice && <p role="status">일정 시간을 변경했어요.</p>}
+          {current && !busy && <TaskRescheduleAction task={task} sync={current} api={api} onRefresh={refreshSchedule}
+            onChanged={() => { setMoveNotice(true); refreshSchedule(); }} />}</div>}
+        {current?.rescheduledStartAt && <h3>처음 분석한 요청 조건</h3>}
         <dl className="condition-grid"><div><dt>분류</dt><dd>{CATEGORIES[task.category]}</dd></div><div><dt>적용 소요 시간</dt><dd>{task.durationMinutes}분</dd></div>
           <div><dt>요청 날짜</dt><dd>{task.preferredDate ? taskDateLabel(task.preferredDate) : task.preferredDayOfWeek ? `${TASK_DAY_LABELS[task.preferredDayOfWeek]}요일` : '날짜 미지정'}</dd></div>
           {excludedDays.length > 0 && <div><dt>제외 요일</dt><dd>{excludedDays.map((day) => TASK_DAY_LABELS[day]).join('·')} 제외</dd></div>}
@@ -165,7 +172,7 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
       {gate.pending && <div className="card loading-card" role="status"><h2>Google Calendar에 등록하는 중이에요</h2><p>창을 이동해도 요청을 다시 보내지 않아요. 등록 결과를 확인해 주세요.</p></div>}
       {calendar.data === false && !showCalendar && <div className="notice"><button type="button" className="btn btn-secondary" onClick={() => setShowCalendar(true)} disabled={busy}>Google Calendar 연결하기</button><p>연결 후 작업 상태를 다시 확인해 주세요. 연결만으로 후보 검증이 완료되는 것은 아니에요.</p></div>}
       {showCalendar && <CalendarConnection api={calendarApi} manage returnHref={`/#planner?taskId=${id}`} onReturn={() => { setShowCalendar(false); refresh(); }} />}
-      {current?.status === 'SYNCED' && !busy && <section className="card success-card" aria-label="일정 등록 완료"><div className="success-mark"><TimetableIcon name="check" /></div><h2>일정이 등록되었어요!</h2><p>서버에서 Google Calendar 동기화 완료를 확인했어요.</p><div className="success-detail"><h3>{task.title}</h3><p>{taskDateLabel(current.recommendedStartAt)} · {taskTimeLabel(current.recommendedStartAt)}–{taskTimeLabel(current.recommendedEndAt)}</p></div><a className="btn btn-primary" href="/#home">홈으로 돌아가기</a></section>}
+      {current?.status === 'SYNCED' && !current.pendingRescheduleStartAt && !busy && <section className="card success-card" aria-label="일정 등록 완료"><div className="success-mark"><TimetableIcon name="check" /></div><h2>일정이 등록되었어요!</h2><p>서버에서 Google Calendar 동기화 완료를 확인했어요.</p><div className="success-detail"><h3>{task.title}</h3><p>{taskDateLabel(current.rescheduledStartAt ?? current.recommendedStartAt)} · {taskTimeLabel(current.rescheduledStartAt ?? current.recommendedStartAt)}–{taskTimeLabel(current.rescheduledEndAt ?? current.recommendedEndAt)}</p></div><a className="btn btn-primary" href="/#home">홈으로 돌아가기</a></section>}
       {current?.status === 'CANCEL_PENDING' && <p role="status">취소 결과는 <a href="/#home">홈의 확정된 일정</a>에서 다시 확인할 수 있어요.</p>}
       {task.status === 'SCHEDULED' && current?.status !== 'SYNCED' && current?.status !== 'CANCEL_PENDING' && !busy && !reading && <section className="card card-pad sync-recovery" aria-label="Calendar 동기화 복구"><h2>{current?.status === 'SYNC_FAILED' ? 'Calendar 동기화에 실패했어요' : 'Calendar 등록 결과를 확인해야 해요'}</h2><p>내부 일정은 확정되어 있어요. 다른 후보를 등록하거나 새로 추천받아 우회하지 않아요.</p>
         {current?.syncRetryable && ['SELECTED', 'SYNC_FAILED'].includes(current.status) && !registrationFailure?.manual ? <><p>같은 후보로 기존 이벤트를 확인하고 안전하게 복구할 수 있어요.</p><button type="button" className="btn btn-primary" onClick={() => submit(current, true)} disabled={busy || reading || calendar.data !== true}>Calendar 동기화 다시 시도</button></> : <p>자동으로 재시도할 수 없는 상태예요. Google Calendar의 실제 일정과 저장된 상태를 확인해 주세요.</p>}

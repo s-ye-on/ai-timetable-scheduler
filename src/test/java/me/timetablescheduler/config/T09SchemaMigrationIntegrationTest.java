@@ -22,6 +22,33 @@ class T09SchemaMigrationIntegrationTest {
 	Path temporaryDirectory;
 
 	@Test
+	void 시간_변경_마이그레이션을_반복해도_기존_이벤트와_변경_예약이_유지된다() throws Exception {
+		Path databasePath = temporaryDirectory.resolve("reschedule");
+		기존_형식_DB_생성(databasePath);
+		var migration = new ClassPathResource("db/migration/add-recommendation-reschedule.sql");
+		try (Connection connection = 연결_설정(databasePath)) {
+			ScriptUtils.executeSqlScript(connection, migration);
+			SQL_실행(connection, """
+				UPDATE recommendation SET pending_reschedule_start_at = TIMESTAMP '2026-10-22 19:30:00',
+				    pending_reschedule_etag = 'test-revision', schedule_revision = 'operation-1' WHERE id = 19
+				""");
+		}
+		try (Connection restarted = 연결_설정(databasePath)) {
+			ScriptUtils.executeSqlScript(restarted, migration);
+			try (Statement statement = restarted.createStatement();
+				 ResultSet row = statement.executeQuery("SELECT * FROM recommendation WHERE id = 19")) {
+				assertThat(row.next()).isTrue();
+				assertThat(row.getString("status")).isEqualTo("SYNCED");
+				assertThat(row.getString("google_event_id")).isEqualTo("existing-event-id");
+				assertThat(row.getObject("rescheduled_start_at")).isNull();
+				assertThat(row.getTimestamp("pending_reschedule_start_at").toLocalDateTime().getMinute()).isEqualTo(30);
+				assertThat(row.getString("pending_reschedule_etag")).isEqualTo("test-revision");
+				assertThat(row.getString("schedule_revision")).isEqualTo("operation-1");
+			}
+		}
+	}
+
+	@Test
 	void 추천_적합도_마이그레이션을_반복해도_기존_행과_신규_점수가_유지된다() throws Exception {
 		Path databasePath = temporaryDirectory.resolve("recommendation-fit-score");
 		기존_형식_DB_생성(databasePath);

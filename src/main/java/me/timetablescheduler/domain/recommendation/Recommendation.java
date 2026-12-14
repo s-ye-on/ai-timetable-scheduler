@@ -75,6 +75,16 @@ public class Recommendation {
 	@Column(length = 255)
 	private String googleCalendarId;
 
+	private LocalDateTime rescheduledStartAt;
+	private LocalDateTime rescheduledEndAt;
+	private LocalDateTime pendingRescheduleStartAt;
+
+	@Column(length = 255)
+	private String pendingRescheduleEtag;
+
+	@Column(length = 36)
+	private String scheduleRevision;
+
 	@Column(nullable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
@@ -163,8 +173,44 @@ public class Recommendation {
 		this.googleCalendarId = calendarId;
 	}
 
+	public LocalDateTime currentStartAt() {
+		return rescheduledStartAt == null ? recommendedStartAt : rescheduledStartAt;
+	}
+
+	public LocalDateTime currentEndAt() {
+		return rescheduledEndAt == null ? recommendedEndAt : rescheduledEndAt;
+	}
+
+	public void reserveReschedule(LocalDateTime startAt, String etag, String revision, String calendarId) {
+		validateStatus(RecommendationStatus.SYNCED);
+		if (pendingRescheduleStartAt != null) {
+			throw new RecommendationException(ExceptionCode.CONFLICT_USER_OPERATION);
+		}
+		this.googleCalendarId = calendarId;
+		this.pendingRescheduleStartAt = startAt;
+		this.pendingRescheduleEtag = etag;
+		this.scheduleRevision = revision;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
+	public void finishReschedule(LocalDateTime endAt) {
+		task.reschedule(pendingRescheduleStartAt, endAt);
+		this.rescheduledStartAt = pendingRescheduleStartAt;
+		this.rescheduledEndAt = endAt;
+		clearReschedule();
+	}
+
+	public void clearReschedule() {
+		this.pendingRescheduleStartAt = null;
+		this.pendingRescheduleEtag = null;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
 	public void beginCancellation(String calendarId) {
 		validateStatus(RecommendationStatus.SYNCED);
+		if (pendingRescheduleStartAt != null) {
+			throw new RecommendationException(ExceptionCode.CONFLICT_USER_OPERATION);
+		}
 		this.googleCalendarId = calendarId;
 		this.status = RecommendationStatus.CANCEL_PENDING;
 		this.updatedAt = OffsetDateTime.now();

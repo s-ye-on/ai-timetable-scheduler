@@ -2,9 +2,13 @@ package me.timetablescheduler.domain.calendar.external;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +39,10 @@ import org.springframework.stereotype.Component;
 public class GoogleCalendarClient {
 
 	private static final String SYNC_ID_KEY = "timetableSchedulerSyncId";
+	private static final String RESCHEDULE_FENCE_KEY = "timetableSchedulerRescheduleFence";
+	private static final String MOVABLE_EVENT_FIELDS =
+		"id,status,etag,eventType,attendees(responseStatus),recurrence,recurringEventId,endTimeUnspecified,transparency,"
+			+ "start,end,extendedProperties(private)";
 	private static final Pattern GOOGLE_EVENT_ID_PATTERN = Pattern.compile("[0-9a-v]{5,1024}");
 
 	private final GoogleCalendarProperties properties;
@@ -258,6 +266,130 @@ public class GoogleCalendarClient {
 			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED);
 		}
 		throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED);
+	}
+
+	public record EventTiming(LocalDateTime startAt, LocalDateTime endAt, String etag) {
+		public boolean matches(LocalDateTime start, LocalDateTime end) {
+			return startAt.equals(start) && endAt.equals(end);
+		}
+	}
+
+	public EventTiming readMovableEvent(String accessToken, String calendarId, String eventId) {
+		if (!isValidGoogleEventId(eventId) || !resolvePrimaryCalendarId(accessToken).equals(calendarId)) {
+			throw new CalendarException(ExceptionCode.TASK_RESCHEDULE_ACCOUNT_MISMATCH);
+		}
+		try {
+			Event event = createCalendar(accessToken).events().get(calendarId, eventId).setFields(MOVABLE_EVENT_FIELDS).execute();
+			return movableTiming(event, eventId);
+		} catch (IOException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED);
+		}
+	}
+
+	public EventTiming changeEventTime(String accessToken, String calendarId, String eventId, String etag,
+		LocalDateTime startAt, LocalDateTime endAt) {
+		try {
+			var request = createCalendar(accessToken).events().patch(calendarId, eventId,
+				new Event().setStart(toEventDateTime(startAt)).setEnd(toEventDateTime(endAt))).setFields(MOVABLE_EVENT_FIELDS);
+			request.getRequestHeaders().setIfMatch(etag);
+			return movableTiming(request.execute(), eventId);
+		} catch (IOException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_RESCHEDULE_UNCONFIRMED);
+		}
+	}
+
+	public EventTiming keepEventTime(String accessToken, String calendarId, String eventId, String etag, String revision) {
+		try {
+			var events = createCalendar(accessToken).events();
+			Event event = events.get(calendarId, eventId).setFields(MOVABLE_EVENT_FIELDS).execute();
+			EventTiming before = movableTiming(event, eventId);
+			if (!etag.equals(before.etag())) {
+				return before;
+			}
+
+			var properties = new HashMap<>(event.getExtendedProperties().getPrivate());
+			// Bump the remote revision so even a delayed write using the old ETag can no longer move the event.
+			properties.put(RESCHEDULE_FENCE_KEY, revision);
+			var request = events.patch(calendarId, eventId,
+				new Event().setExtendedProperties(new Event.ExtendedProperties().setPrivate(properties))).setFields(MOVABLE_EVENT_FIELDS);
+			request.getRequestHeaders().setIfMatch(etag);
+			return movableTiming(request.execute(), eventId);
+		} catch (IOException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_RESCHEDULE_UNCONFIRMED);
+		}
+	}
+
+	public List<BusyBlock> getBusyBlocksExceptEvent(String accessToken, String calendarId, String eventId,
+		LocalDateTime startAt, LocalDateTime endAt) {
+		var busy = new ArrayList<BusyBlock>();
+		var pageTokens = new HashSet<String>();
+		var calendar = createCalendar(accessToken);
+		String pageToken = null;
+		try {
+			do {
+				var page = calendar.events().list(calendarId)
+					.setTimeMin(toGoogleDateTime(startAt))
+					.setTimeMax(toGoogleDateTime(endAt))
+					.setSingleEvents(true)
+					.setFields("timeZone,nextPageToken,items(id,status,transparency,start,end)")
+					.setPageToken(pageToken)
+					.execute();
+				if (page == null || Data.isNull(page)) {
+					throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_FREE_BUSY_FAILED);
+				}
+				if (page.getItems() != null) {
+					for (Event event : page.getItems()) {
+						if (eventId.equals(event.getId()) || "cancelled".equals(event.getStatus())
+							|| "transparent".equals(event.getTransparency())) {
+							continue;
+						}
+						busy.add(new BusyBlock(eventLocalTime(event.getStart(), page.getTimeZone()),
+							eventLocalTime(event.getEnd(), page.getTimeZone())));
+					}
+				}
+				pageToken = page.getNextPageToken();
+				if (pageToken != null && !pageTokens.add(pageToken)) {
+					throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_FREE_BUSY_FAILED);
+				}
+			} while (pageToken != null);
+			return busy;
+		} catch (IOException | IllegalArgumentException | java.time.DateTimeException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_FREE_BUSY_FAILED);
+		}
+	}
+
+	private LocalDateTime eventLocalTime(EventDateTime value, String calendarZone) {
+		if (value == null || Data.isNull(value)) {
+			throw new IllegalArgumentException("Calendar event time is missing");
+		}
+		if (value.getDateTime() != null && !Data.isNull(value.getDateTime()) && !value.getDateTime().isDateOnly()) {
+			return toLocalDateTime(value.getDateTime());
+		}
+		if (value.getDate() != null && !Data.isNull(value.getDate()) && value.getDate().isDateOnly()
+			&& calendarZone != null && !calendarZone.isBlank()) {
+			return LocalDate.parse(value.getDate().toStringRfc3339()).atStartOfDay(ZoneId.of(calendarZone))
+				.withZoneSameInstant(zoneId()).toLocalDateTime();
+		}
+		throw new IllegalArgumentException("Calendar event time is invalid");
+	}
+
+	private EventTiming movableTiming(Event event, String eventId) {
+		if (event == null || Data.isNull(event) || !eventId.equals(event.getId())
+			|| !matchesSyncId(event, eventId)
+			|| !"confirmed".equals(event.getStatus())
+			|| (event.getEventType() != null && !"default".equals(event.getEventType()))
+			|| (event.getAttendees() != null && !event.getAttendees().isEmpty())
+			|| (event.getRecurrence() != null && !event.getRecurrence().isEmpty())
+			|| event.getRecurringEventId() != null || Boolean.TRUE.equals(event.getEndTimeUnspecified())
+			|| "transparent".equals(event.getTransparency())
+			|| event.getEtag() == null || event.getEtag().isBlank() || event.getEtag().length() > 255) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
+		}
+		try {
+			return new EventTiming(eventLocalTime(event.getStart(), null), eventLocalTime(event.getEnd(), null), event.getEtag());
+		} catch (IllegalArgumentException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
+		}
 	}
 
 	public void deleteAppEvent(String accessToken, String calendarId, String eventId) {

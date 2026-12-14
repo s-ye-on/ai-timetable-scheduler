@@ -32,12 +32,26 @@ export function parseHistory(body: unknown, taskId: number): RecommendationRead[
       || !validLocalDateTime(item.recommendedStartAt) || !validLocalDateTime(item.recommendedEndAt)
       || localDateTimeKey(item.recommendedStartAt) >= localDateTimeKey(item.recommendedEndAt)
       || !Number.isInteger(item.rank) || item.rank <= 0 || !Number.isInteger(item.score) || typeof item.syncRetryable !== 'boolean'
+      || [item.rescheduledStartAt, item.rescheduledEndAt, item.pendingRescheduleStartAt].some((value) => value != null && !validLocalDateTime(value))
+      || (item.rescheduledStartAt == null) !== (item.rescheduledEndAt == null)
+      || (item.rescheduledStartAt && item.rescheduledEndAt && localDateTimeKey(item.rescheduledStartAt) >= localDateTimeKey(item.rescheduledEndAt))
+      || (item.scheduleRevision != null && !/^[0-9a-f-]{36}$/.test(item.scheduleRevision))
+      || (item.pendingRescheduleStartAt != null && item.scheduleRevision == null)
       || (item.fitScore != null && (!Number.isFinite(item.fitScore) || item.fitScore < 0 || item.fitScore > 100))
       || item.reason !== null && typeof item.reason !== 'string'
       || ![null, 'EXACT', 'TIME_CHANGED', 'DATE_CHANGED', 'DATE_AND_TIME_CHANGED', 'GENERAL'].includes(item.matchType)) throw new Error('Invalid recommendation history');
     return item;
   });
 }
+const OUTCOMES = ['CHANGED', 'UNCHANGED', 'PENDING', 'RETRYABLE', 'EXTERNAL_CHANGE'] as const;
+export type RescheduleOutcome = typeof OUTCOMES[number];
+
+function parseOutcome(body: unknown): RescheduleOutcome {
+  const outcome = (body as { outcome?: RescheduleOutcome } | null)?.outcome;
+  if (!outcome || !OUTCOMES.includes(outcome)) throw new Error('Invalid reschedule response');
+  return outcome;
+}
+
 export class TaskReadApi {
   constructor(private readonly client: TaskReadClient) {}
   async list(): Promise<TaskRead[]> {
@@ -54,6 +68,16 @@ export class TaskReadApi {
     return parseHistory(await this.client.authenticatedRequest(`/tasks/${id}/recommendations?includeHistory=true`), id);
   }
 
+  async reschedule(id: number, startAt: string, expectedRevision: string | null) {
+    return parseOutcome(await this.client.authenticatedRequest(`/tasks/${id}/reschedule`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startAt, expectedRevision }),
+    }));
+  }
+
+  async resolveReschedule(id: number, revision: string, action: 'check' | 'retry' | 'keep') {
+    return parseOutcome(await this.client.authenticatedRequest(`/tasks/${id}/reschedule/${revision}/${action}`, { method: 'POST' }));
+  }
+
   async cancelScheduled(id: number): Promise<void> {
     await this.client.authenticatedRequest(`/tasks/${id}/cancel`, { method: 'POST' });
   }
@@ -67,6 +91,6 @@ export function scheduledTasks(tasks: TaskRead[]): TaskRead[] {
 export function currentSync(task: TaskRead, history: RecommendationRead[]) {
   if (!task.scheduledStartAt || !task.scheduledEndAt) return null;
   return history.filter((item) => ['SELECTED', 'SYNCED', 'SYNC_FAILED', 'CANCEL_PENDING', 'CANCELED'].includes(item.status)
-    && localDateTimeKey(item.recommendedStartAt) === localDateTimeKey(task.scheduledStartAt!)
-    && localDateTimeKey(item.recommendedEndAt) === localDateTimeKey(task.scheduledEndAt!)).sort((a, b) => b.id - a.id)[0] || null;
+    && localDateTimeKey(item.rescheduledStartAt ?? item.recommendedStartAt) === localDateTimeKey(task.scheduledStartAt!)
+    && localDateTimeKey(item.rescheduledEndAt ?? item.recommendedEndAt) === localDateTimeKey(task.scheduledEndAt!)).sort((a, b) => b.id - a.id)[0] || null;
 }

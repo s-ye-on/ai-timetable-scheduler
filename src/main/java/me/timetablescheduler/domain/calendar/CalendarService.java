@@ -152,6 +152,29 @@ public class CalendarService {
 		return googleCalendarClient.resolvePrimaryCalendarId(getValidToken(userId).getAccessToken());
 	}
 
+	@Transactional(noRollbackFor = CalendarException.class)
+	public GoogleCalendarClient.EventTiming readMovableEvent(Long userId, String calendarId, String eventId) {
+		return googleCalendarClient.readMovableEvent(getValidToken(userId).getAccessToken(), calendarId, eventId);
+	}
+
+	@Transactional(noRollbackFor = CalendarException.class)
+	public List<BusyBlock> getBusyBlocksExceptEvent(Long userId, String calendarId, String eventId,
+		LocalDateTime start, LocalDateTime end) {
+		return googleCalendarClient.getBusyBlocksExceptEvent(getValidToken(userId).getAccessToken(), calendarId, eventId, start, end);
+	}
+
+	@Transactional(noRollbackFor = CalendarException.class)
+	public GoogleCalendarClient.EventTiming changeEventTime(Long userId, String calendarId, String eventId, String etag,
+		LocalDateTime start, LocalDateTime end) {
+		return googleCalendarClient.changeEventTime(getValidToken(userId).getAccessToken(), calendarId, eventId, etag, start, end);
+	}
+
+	@Transactional(noRollbackFor = CalendarException.class)
+	public GoogleCalendarClient.EventTiming keepEventTime(Long userId, String calendarId, String eventId, String etag,
+		String revision) {
+		return googleCalendarClient.keepEventTime(getValidToken(userId).getAccessToken(), calendarId, eventId, etag, revision);
+	}
+
 	@Transactional
 	public void deleteAppEvent(Long userId, String calendarId, String eventId) {
 		CalendarToken token = getValidToken(userId);

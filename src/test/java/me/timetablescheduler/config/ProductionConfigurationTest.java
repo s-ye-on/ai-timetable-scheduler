@@ -30,7 +30,7 @@ class ProductionConfigurationTest {
 					.isEqualTo("me.timetablescheduler.config.H2CaseSensitiveDialect");
 				assertThat(env.getProperty("spring.sql.init.schema-locations"))
 					.contains("schema-h2.sql", "t09-add-recommendation-quality-columns.sql", "add-timetable-slot-color.sql",
-						"add-recommendation-fit-score.sql");
+						"add-recommendation-fit-score.sql", "add-recommendation-reschedule.sql");
 				assertThat(env.getProperty("spring.sql.init.mode")).isEqualTo("always");
 				assertThat(env.getProperty("spring.h2.console.enabled")).isEqualTo("false");
 				assertThat(env.getProperty("server.forward-headers-strategy")).isEqualTo("framework");

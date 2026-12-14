@@ -212,6 +212,11 @@ public class RecommendationService {
 		}
 
 		LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), SEOUL_ZONE_ID);
+		busyBlocks = new ArrayList<>(busyBlocks);
+		for (Recommendation pending : recommendationRepository.findAllByUserIdAndPendingRescheduleStartAtIsNotNull(userId)) {
+			LocalDateTime reserved = pending.getPendingRescheduleStartAt();
+			busyBlocks.add(new BusyBlock(reserved, reserved.plusMinutes(pending.getTask().getDurationMinutes())));
+		}
 		if (!recommendationPolicy.isSelectable(task, preference, timetableSlots, scheduledTasks, busyBlocks, start, end, now)) {
 			throw new RecommendationException(ExceptionCode.RECOMMENDATION_NO_LONGER_AVAILABLE);
 		}
@@ -377,7 +382,11 @@ public class RecommendationService {
 			recommendation.getStatus(),
 			recommendation.isCalendarSyncRetryable(),
 			recommendation.getMatchType(),
-			recommendation.getFitScore()
+			recommendation.getFitScore(),
+			recommendation.getRescheduledStartAt(),
+			recommendation.getRescheduledEndAt(),
+			recommendation.getPendingRescheduleStartAt(),
+			recommendation.getScheduleRevision()
 		);
 	}
 

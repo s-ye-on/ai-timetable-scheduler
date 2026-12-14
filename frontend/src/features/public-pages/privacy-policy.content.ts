@@ -18,7 +18,7 @@ Campus Planner는 2026년 졸업전시용 일정 추천 서비스입니다.
 
 Google Calendar는 선택 사항입니다. **미연동 상태에서도 분석·추천은 가능**하지만 Google 충돌 검사는 제외되며, 최종 등록에는 연결이 필요합니다.
 
-요청 권한은 \`https://www.googleapis.com/auth/calendar\`로, 접근 가능한 Calendar의 조회·수정·공유·영구 삭제를 허용하는 범위입니다. 실제로는 기본 Calendar의 점유 시간 조회, **사용자가 요청한 이벤트 등록과 등록 확인·복구**, 사용자가 취소를 확정한 Campus Planner 이벤트의 삭제에 사용합니다.
+요청 권한은 \`https://www.googleapis.com/auth/calendar\`로, 접근 가능한 Calendar의 조회·수정·공유·영구 삭제를 허용하는 범위입니다. 실제로는 기본 Calendar의 점유 시간 조회, **사용자가 요청한 이벤트 등록과 등록 확인·복구**, 사용자가 요청한 Campus Planner 이벤트의 시간 변경과 삭제에 사용합니다. 시간 변경 시 다른 일정이 겹치는지 확인하기 위해 해당 구간의 이벤트 식별자, 시각, 점유·취소 상태를 조회하며 이 조회 목록은 저장하지 않습니다.
 
 등록 시 제목·입력 원문을 포함한 설명·시작/종료 시각·식별 정보를 Google에 전송하고, 서버에는 연동 토큰·만료 시각·Calendar 및 이벤트 식별자를 저장합니다. Google 데이터는 연동에만 사용하고 광고·판매·범용 AI 학습에 이용하지 않습니다. [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)의 Limited Use 요건을 따릅니다.
 
@@ -26,7 +26,7 @@ Google Calendar는 선택 사항입니다. **미연동 상태에서도 분석·�
 
 ## 3. 외부 서비스 이용
 
-AWS Lightsail 서울 리전 서버에 DB와 서비스 정보를 저장합니다. 일정 분석을 요청하면 입력 원문을 OpenAI API로 전송합니다. Google Calendar를 연결하면 OAuth 인증, 일정 충돌 확인, 사용자가 요청한 일정 등록에 Google API를 이용합니다. 개인정보 문의는 네이버 메일로 접수합니다.
+AWS Lightsail 서울 리전 서버에 DB와 서비스 정보를 저장합니다. 일정 분석을 요청하면 입력 원문을 OpenAI API로 전송합니다. Google Calendar를 연결하면 OAuth 인증, 일정 충돌 확인, 사용자가 요청한 일정 등록·시간 변경·취소에 Google API를 이용합니다. 개인정보 문의는 네이버 메일로 접수합니다.
 
 회원·일정·인증 정보와 로그·백업은 서버에 보관하며, 분석·연동 요청 시 2절의 정보를 HTTPS로 교환합니다. 문의 이메일·내용·본인 확인 정보는 메일로 처리합니다.
 

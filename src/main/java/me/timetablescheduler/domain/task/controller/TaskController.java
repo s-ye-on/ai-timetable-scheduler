@@ -1,12 +1,16 @@
 package me.timetablescheduler.domain.task.controller;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.time.LocalDateTime;
+import java.util.UUID;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import me.timetablescheduler.auth.security.CustomUserDetails;
 import me.timetablescheduler.domain.task.dto.TaskRequest;
 import me.timetablescheduler.domain.task.dto.TaskResponse;
 import me.timetablescheduler.domain.task.service.TaskService;
+import me.timetablescheduler.domain.task.service.TaskRescheduleService;
 import me.timetablescheduler.domain.task.service.TaskCancellationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,6 +21,33 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/tasks")
 public class TaskController {
 	private final TaskCancellationService taskCancellationService;
+	private final TaskRescheduleService taskRescheduleService;
+
+	public record RescheduleRequest(@NotNull LocalDateTime startAt, UUID expectedRevision) {}
+
+	@PostMapping("/{taskId}/reschedule")
+	public TaskRescheduleService.Result reschedule(@PathVariable Long taskId, @Valid @RequestBody RescheduleRequest request,
+		@AuthenticationPrincipal CustomUserDetails userDetails) {
+		return taskRescheduleService.start(userDetails.getId(), taskId, request.startAt(), request.expectedRevision());
+	}
+
+	@PostMapping("/{taskId}/reschedule/{revision}/check")
+	public TaskRescheduleService.Result checkReschedule(@PathVariable Long taskId, @PathVariable UUID revision,
+		@AuthenticationPrincipal CustomUserDetails userDetails) {
+		return taskRescheduleService.resolve(userDetails.getId(), taskId, revision, TaskRescheduleService.RecoveryAction.CHECK);
+	}
+
+	@PostMapping("/{taskId}/reschedule/{revision}/retry")
+	public TaskRescheduleService.Result retryReschedule(@PathVariable Long taskId, @PathVariable UUID revision,
+		@AuthenticationPrincipal CustomUserDetails userDetails) {
+		return taskRescheduleService.resolve(userDetails.getId(), taskId, revision, TaskRescheduleService.RecoveryAction.RETRY);
+	}
+
+	@PostMapping("/{taskId}/reschedule/{revision}/keep")
+	public TaskRescheduleService.Result keepReschedule(@PathVariable Long taskId, @PathVariable UUID revision,
+		@AuthenticationPrincipal CustomUserDetails userDetails) {
+		return taskRescheduleService.resolve(userDetails.getId(), taskId, revision, TaskRescheduleService.RecoveryAction.KEEP);
+	}
 
 	@PostMapping("/{taskId}/cancel")
 	@ResponseStatus(HttpStatus.NO_CONTENT)

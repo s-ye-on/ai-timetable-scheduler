@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface RecommendationRepository extends JpaRepository<Recommendation, Long> {
 	boolean existsByUserIdAndStatusIn(Long userId, Collection<RecommendationStatus> statuses);
 
+	List<Recommendation> findAllByUserIdAndPendingRescheduleStartAtIsNotNull(Long userId);
+
 	Optional<Recommendation> findByIdAndUserId(Long id, Long userId);
 
 	List<Recommendation> findAllByTaskIdAndUserId(Long taskId, Long userId);

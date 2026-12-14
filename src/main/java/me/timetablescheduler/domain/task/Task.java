@@ -441,6 +441,14 @@ public class Task {
 		this.updatedAt = OffsetDateTime.now();
 	}
 
+	public void reschedule(LocalDateTime startAt, LocalDateTime endAt) {
+		validateStatus(TaskStatus.SCHEDULED);
+		validateScheduleTime(startAt, endAt);
+		this.scheduledStartAt = startAt;
+		this.scheduledEndAt = endAt;
+		this.updatedAt = OffsetDateTime.now();
+	}
+
 	public void unschedule() {
 		validateStatus(TaskStatus.SCHEDULED);
 

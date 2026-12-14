@@ -26,7 +26,11 @@ public sealed interface RecommendationResponse
 		RecommendationStatus status,
 		boolean syncRetryable,
 		RecommendationMatchType matchType,
-		BigDecimal fitScore
+		BigDecimal fitScore,
+		LocalDateTime rescheduledStartAt,
+		LocalDateTime rescheduledEndAt,
+		LocalDateTime pendingRescheduleStartAt,
+		String scheduleRevision
 	) implements RecommendationResponse {
 	}
 }

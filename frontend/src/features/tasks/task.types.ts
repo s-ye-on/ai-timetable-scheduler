@@ -19,6 +19,10 @@ export interface TaskRead {
 export interface RecommendationRead {
   id: number; taskId: number; recommendedStartAt: string; recommendedEndAt: string; rank: number; score: number;
   fitScore?: number | null;
+  rescheduledStartAt?: string | null;
+  rescheduledEndAt?: string | null;
+  pendingRescheduleStartAt?: string | null;
+  scheduleRevision?: string | null;
   reason: string | null; status: typeof RECOMMENDATION_STATUSES[number]; syncRetryable: boolean;
   matchType: 'EXACT' | 'TIME_CHANGED' | 'DATE_CHANGED' | 'DATE_AND_TIME_CHANGED' | 'GENERAL' | null;
 }

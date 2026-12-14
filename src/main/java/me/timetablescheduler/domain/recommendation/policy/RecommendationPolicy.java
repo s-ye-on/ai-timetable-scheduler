@@ -216,6 +216,24 @@ public class RecommendationPolicy {
 		return !conflictsWithBusyBlocks(start, end, busyBlocks, preference.getMinimumGapMinutes());
 	}
 
+	public boolean canMoveTo(Task task, Preference preference, LocalDateTime start, LocalDateTime end,
+		LocalDateTime now) {
+		LocalDate date = start.toLocalDate();
+		return start.isAfter(now) && Duration.between(start, end).equals(Duration.ofMinutes(task.getDurationMinutes()))
+			&& !task.isDateExcluded(date)
+			&& (task.getPreferredStartDate() == null || !date.isBefore(task.getPreferredStartDate()))
+			&& (task.getPreferredEndDate() == null || !date.isAfter(task.getPreferredEndDate()))
+			&& !isAfterDeadline(task, date)
+			&& isWithinAvailableTimeRange(preference, start, end);
+	}
+
+	public boolean isMoveTimeFree(Task task, Preference preference, List<TimetableSlot> timetableSlots,
+		List<Task> scheduledTasks, List<BusyBlock> calendarBusyBlocks, LocalDateTime start, LocalDateTime end) {
+		int gap = preference.getMinimumGapMinutes();
+		var busyBlocks = buildSelectionBusyBlocks(start, end, gap, timetableSlots, scheduledTasks, calendarBusyBlocks, task);
+		return !conflictsWithBusyBlocks(start, end, busyBlocks, gap);
+	}
+
 	/** 생성·선택·Calendar 조회에 함께 사용하는 실제 탐색 날짜다. */
 	public List<LocalDate> resolveCandidateDates(Task task, LocalDate today) {
 		boolean dateHard = task.getDateRequired() == null || task.getDateRequired();

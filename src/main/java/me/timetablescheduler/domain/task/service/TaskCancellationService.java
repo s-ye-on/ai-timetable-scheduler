@@ -81,8 +81,8 @@ public class TaskCancellationService {
 			.filter(candidate -> candidate.getStatus() == RecommendationStatus.SYNCED
 				|| candidate.getStatus() == RecommendationStatus.CANCEL_PENDING)
 			.filter(candidate -> candidate.getGoogleEventId() != null
-				&& candidate.getRecommendedStartAt().equals(task.getScheduledStartAt())
-				&& candidate.getRecommendedEndAt().equals(task.getScheduledEndAt()))
+				&& candidate.currentStartAt().equals(task.getScheduledStartAt())
+				&& candidate.currentEndAt().equals(task.getScheduledEndAt()))
 			.toList();
 		if (candidates.size() != 1) {
 			throw new TaskException(ExceptionCode.INVALID_TASK_STATUS_TRANSITION);

@@ -13,6 +13,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import me.timetablescheduler.domain.preference.Preference;
 import me.timetablescheduler.domain.preference.type.DeadlineTiming;
 import me.timetablescheduler.domain.preference.type.ScheduleDensity;
@@ -32,6 +33,26 @@ class RecommendationPolicyTest {
 	private static final LocalDate TODAY = LocalDate.of(2026, 5, 18);
 	private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-05-17T15:00:00Z"), ZoneOffset.UTC);
 	private final RecommendationPolicy recommendationPolicy = new RecommendationPolicy(CLOCK);
+
+	@Test
+	void 직접_시간_변경에는_새_시각을_적용하되_마감과_제외_날짜와_가용_시간은_유지한다() {
+		User user = 사용자_생성();
+		LocalDate original = TODAY.plusDays(1);
+		Task task = Task.create(user, "과제", TaskCategory.ASSIGNMENT, 60, original, null,
+			TODAY, TODAY.plusDays(5), PreferredTimeRange.EVENING, TODAY.plusDays(4), TaskPriority.NORMAL, null,
+			true, true, LocalTime.of(19, 0), Set.of(), Set.of(TODAY.plusDays(3)));
+		Preference preference = Preference.create(user, PreferredTimeRange.ANYTIME, LocalTime.of(9, 0),
+			LocalTime.of(22, 0), 15, ScheduleDensity.BALANCED, DeadlineTiming.BALANCED);
+		LocalDateTime now = TODAY.atStartOfDay();
+
+		LocalDateTime newTime = TODAY.plusDays(2).atTime(18, 30);
+		assertTrue(recommendationPolicy.canMoveTo(task, preference, newTime, newTime.plusHours(1), now));
+		for (LocalDateTime invalidTime : List.of(TODAY.plusDays(3).atTime(19, 0),
+			TODAY.plusDays(5).atTime(19, 0), TODAY.minusDays(1).atTime(19, 0),
+			TODAY.plusDays(2).atTime(21, 30))) {
+			assertFalse(recommendationPolicy.canMoveTo(task, preference, invalidTime, invalidTime.plusHours(1), now));
+		}
+	}
 
 	@Test
 	void 과거_날짜의_후보는_생성하지_않는다() {

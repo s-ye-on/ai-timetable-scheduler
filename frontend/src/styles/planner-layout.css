@@ -152,3 +152,31 @@
 .planning-ui .sync-recovery{display:grid;gap:16px;margin-top:24px}.planning-ui .sync-recovery .btn{justify-self:start}
 .planning-ui .loading-card{padding:40px;display:grid;gap:20px;justify-items:center;text-align:center;margin-top:24px}
 @media(max-width:767px){.planning-ui .candidate.selected{padding:19px}.planning-ui .confirm-bar{padding:20px;align-items:stretch;gap:16px}.planning-ui .confirm-bar .btn{width:100%}.planning-ui .success-card{padding:28px 20px}.planning-ui .success-card h2{font-size:23px}.planning-ui .sync-recovery .btn{width:100%}}
+
+.planning-ui .task-text .reschedule-action { min-height: 44px; }
+.reschedule-form { display: grid; gap: 16px; }
+.reschedule-form > p, .reschedule-fields > p, .reschedule-actions > p { color: var(--muted); font-size: 14px; }
+.reschedule-form .reschedule-title { color: var(--text); font-size: 17px; overflow-wrap: anywhere; }
+.reschedule-summary { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.reschedule-summary dt { font-size: 13px; color: var(--muted); }
+.reschedule-summary dd { margin: 3px 0 0; font-weight: 600; }
+.reschedule-fields { display: grid; gap: 10px; min-width: 0; padding: 0; border: 0; }
+.reschedule-fields legend { margin-bottom: 8px; font-weight: 600; }
+.reschedule-quick, .reschedule-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reschedule-quick .btn { min-height: 44px; padding: 8px 10px; font-size: 14px; }
+.reschedule-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.reschedule-inputs input { width: 100%; min-width: 0; }
+.reschedule-actions > p { flex-basis: 100%; }
+@media (max-width: 767px) {
+  .timetable-dialog:has(.reschedule-form) {
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-radius: 20px 20px 0 0;
+  }
+  .reschedule-inputs { grid-template-columns: 1fr; }
+  .reschedule-actions > .btn { width: 100%; min-height: 44px; }
+  .reschedule-form > p, .reschedule-fields > p, .reschedule-actions > p { font-size: 16px; }
+}
