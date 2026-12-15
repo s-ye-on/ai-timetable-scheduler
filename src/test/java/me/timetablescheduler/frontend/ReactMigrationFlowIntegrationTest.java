@@ -7,12 +7,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
@@ -26,8 +28,10 @@ import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
 import me.timetablescheduler.domain.task.TaskRepository;
+import me.timetablescheduler.domain.task.Task;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.type.TaskCategory;
+import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.domain.user.UserRepository;
 import me.timetablescheduler.global.exception.CalendarException;
 import me.timetablescheduler.global.exception.ExceptionCode;
@@ -280,11 +284,148 @@ class ReactMigrationFlowIntegrationTest {
         verify(google, never()).changeEventTime(anyString(), anyString(), anyString(), anyString(), any(), any());
     }
 
+    @Test
+    void 같은_날_미리보기는_확정과_같은_묶음만_제외하고_Task와_추천_이력을_변경하지_않는다() throws Exception {
+        var f = 변경할_일정_준비();
+        var task = tasks.findById(f.taskId).orElseThrow();
+        var rejected = Recommendation.create(task.getUser(), task, f.original.minusHours(1), f.original,
+            2, 80, "같은 묶음에서 선택하지 않은 시간");
+        rejected.reject();
+        recommendations.save(rejected);
+        var older = Recommendation.create(task.getUser(), task, f.target, f.target.plusHours(1),
+            1, 80, "이전 묶음의 만료 후보");
+        older.expire();
+        recommendations.save(older);
+        요청(json(put("/preferences"), Map.of("preferredTimeRange", "EVENING", "scheduleStartTime", "18:00",
+            "scheduleEndTime", "20:30", "minimumGapMinutes", 0, "scheduleDensity", "BALANCED",
+            "deadlineTiming", "BALANCED")), f.session, 200);
+
+        var before = 요청(get("/tasks/" + f.taskId + "/recommendations?includeHistory=true"), f.session, 200);
+        var preview = 미리보기(f, "SAME_DAY", 200);
+        assertThat(preview.path("scheduleRevision").isNull()).isTrue();
+        assertThat(preview.path("candidates").size()).isEqualTo(2);
+        assertThat(preview.path("candidates")).extracting(item -> item.path("startAt").asText())
+            .containsExactlyInAnyOrder("2026-10-26T18:30:00", "2026-10-26T19:30:00");
+        assertThat(preview.path("candidates")).allSatisfy(item ->
+            assertThat(item.path("fitScore").asDouble()).isBetween(0.0, 100.0));
+        assertThat(요청(get("/tasks/" + f.taskId + "/recommendations?includeHistory=true"), f.session, 200)).isEqualTo(before);
+        assertThat(tasks.findById(f.taskId).orElseThrow().getScheduledStartAt()).isEqualTo(f.original);
+        assertThat(recommendations.findById(f.candidateId).orElseThrow().getPendingRescheduleStartAt()).isNull();
+        assertThat(변경_후보_확정(f, rejected.getRecommendedStartAt(), "SAME_DAY", null, 409).path("code").asText())
+            .isEqualTo("TASK_RESCHEDULE_CONDITIONS");
+        verify(google, never()).changeEventTime(anyString(), anyString(), anyString(), anyString(), any(), any());
+        verify(google, times(1)).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+        verify(openAi, times(1)).parseTask(eq(SOURCE), eq(TODAY));
+    }
+
+    @Test
+    void 다른_날도_가능하면_기간과_마감과_제외일과_필수_시간대를_유지한다() throws Exception {
+        Session session = 회원가입();
+        Calendar_연결_경계를_Stub으로_완료한다(session);
+        var user = users.findByEmail(session.email).orElseThrow();
+        var monday = TODAY.plusDays(1);
+        var task = tasks.saveAndFlush(Task.create(user, "저녁 공부", TaskCategory.STUDY, 60,
+            monday, null, monday, monday.plusWeeks(1), PreferredTimeRange.EVENING, monday.plusDays(4),
+            TaskPriority.NORMAL, null, true, true, LocalTime.of(19, 0),
+            Set.of(DayOfWeek.THURSDAY), Set.of(monday.plusDays(2))));
+        var f = 일정_확정(session, task.getId());
+        when(google.getBusyBlocksExceptEvent(anyString(), eq("fixture-calendar"), eq(f.eventId), any(), any()))
+            .thenReturn(List.of(new BusyBlock(monday.atTime(18, 0), monday.atTime(22, 0))));
+
+        assertThat(미리보기(f, "SAME_DAY", 200).path("candidates")).isEmpty();
+        var candidates = 미리보기(f, "FLEXIBLE_DATE", 200).path("candidates");
+        assertThat(candidates.size()).isBetween(2, 3);
+        assertThat(candidates).extracting(item -> LocalDateTime.parse(item.path("startAt").asText()).toLocalDate())
+            .containsOnly(monday.plusDays(1), monday.plusDays(4));
+        assertThat(candidates).allSatisfy(item -> {
+            var start = LocalDateTime.parse(item.path("startAt").asText());
+            var end = LocalDateTime.parse(item.path("endAt").asText());
+            assertThat(start.toLocalTime()).isBetween(LocalTime.of(18, 0), LocalTime.of(21, 0));
+            assertThat(end).isEqualTo(start.plusHours(1));
+            assertThat(item.path("reason").asText()).doesNotContain("요청한 시작 시각과 일치");
+        });
+        assertThat(변경_후보_확정(f, monday.plusDays(1).atTime(18, 0), "SAME_DAY", null, 409).path("code").asText())
+            .isEqualTo("TASK_RESCHEDULE_CONDITIONS");
+        assertThat(변경_후보_확정(f, monday.plusDays(1).atTime(17, 0), "FLEXIBLE_DATE", null, 409).path("code").asText())
+            .isEqualTo("TASK_RESCHEDULE_CONDITIONS");
+        var target = LocalDateTime.parse(candidates.get(0).path("startAt").asText());
+        when(google.changeEventTime(anyString(), eq("fixture-calendar"), eq(f.eventId), anyString(), eq(target), eq(target.plusHours(1))))
+            .thenReturn(new EventTiming(target, target.plusHours(1), "updated"));
+        assertThat(변경_후보_확정(f, target, "FLEXIBLE_DATE", null, 200).path("outcome").asText()).isEqualTo("CHANGED");
+        var moved = tasks.findById(task.getId()).orElseThrow();
+        assertThat(moved.getScheduledStartAt()).isEqualTo(target);
+        assertThat(moved.getPreferredDate()).isEqualTo(monday);
+        assertThat(moved.getPreferredStartTime()).isEqualTo(LocalTime.of(19, 0));
+        assertThat(변경_후보_확정(f, target.plusMinutes(30), "FLEXIBLE_DATE", null, 409).path("code").asText())
+            .isEqualTo("TASK_RESCHEDULE_STALE");
+        verifyNoInteractions(openAi);
+    }
+
+    @Test
+    void 미리보기_실패는_빈_후보와_구분하고_다른_사용자의_접근과_최종_충돌을_차단한다() throws Exception {
+        var f = 변경할_일정_준비();
+        요청(get("/tasks/" + f.taskId + "/reschedule/options").param("scope", "SAME_DAY"), 회원가입(), 404);
+        var target = 첫_재추천_시각(f);
+        when(google.getBusyBlocksExceptEvent(anyString(), anyString(), eq(f.eventId), any(), any()))
+            .thenReturn(List.of(new BusyBlock(target, target.plusHours(1))));
+        assertThat(변경_후보_확정(f, target, "SAME_DAY", null, 409).path("code").asText())
+            .isEqualTo("TASK_RESCHEDULE_CONFLICT");
+        when(google.getBusyBlocksExceptEvent(anyString(), anyString(), eq(f.eventId), any(), any()))
+            .thenThrow(new CalendarException(ExceptionCode.GOOGLE_CALENDAR_FREE_BUSY_FAILED));
+        assertThat(미리보기(f, "SAME_DAY", 502).path("code").asText()).isEqualTo("GOOGLE_CALENDAR_FREE_BUSY_FAILED");
+        assertThat(recommendations.findById(f.candidateId).orElseThrow().getPendingRescheduleStartAt()).isNull();
+        assertThat(tasks.findById(f.taskId).orElseThrow().getScheduledStartAt()).isEqualTo(f.original);
+        verify(google, never()).changeEventTime(anyString(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void 재추천_확정_응답이_유실되면_같은_이벤트를_조회해_한번만_변경한다() throws Exception {
+        var f = 변경할_일정_준비();
+        var target = 첫_재추천_시각(f);
+        var original = new EventTiming(f.original, f.original.plusHours(1), "original");
+        when(google.readMovableEvent(anyString(), anyString(), eq(f.eventId)))
+            .thenReturn(original, original)
+            .thenThrow(new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED))
+            .thenReturn(new EventTiming(target, target.plusHours(1), "changed"));
+        when(google.changeEventTime(anyString(), anyString(), eq(f.eventId), eq("original"), eq(target), eq(target.plusHours(1))))
+            .thenThrow(new CalendarException(ExceptionCode.GOOGLE_CALENDAR_RESCHEDULE_UNCONFIRMED));
+
+        assertThat(변경_후보_확정(f, target, "SAME_DAY", null, 200).path("outcome").asText()).isEqualTo("PENDING");
+        assertThat(미리보기(f, "SAME_DAY", 409).path("code").asText()).isEqualTo("CONFLICT_USER_OPERATION");
+        assertThat(tasks.findById(f.taskId).orElseThrow().getScheduledStartAt()).isEqualTo(f.original);
+        String revision = recommendations.findById(f.candidateId).orElseThrow().getScheduleRevision();
+        assertThat(요청(post("/tasks/" + f.taskId + "/reschedule/" + revision + "/check"), f.session, 200)
+            .path("outcome").asText()).isEqualTo("CHANGED");
+        assertThat(tasks.findById(f.taskId).orElseThrow().getScheduledStartAt()).isEqualTo(target);
+        assertThat(recommendations.findById(f.candidateId).orElseThrow().getGoogleEventId()).isEqualTo(f.eventId);
+        verify(google, times(1)).changeEventTime(anyString(), anyString(), eq(f.eventId), anyString(), any(), any());
+        verify(google, times(1)).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+    }
+
+    private JsonNode 미리보기(ScheduledFixture f, String scope, int status) throws Exception {
+        return 요청(get("/tasks/" + f.taskId + "/reschedule/options").param("scope", scope), f.session, status);
+    }
+
+    private LocalDateTime 첫_재추천_시각(ScheduledFixture f) throws Exception {
+        return LocalDateTime.parse(미리보기(f, "SAME_DAY", 200).path("candidates").get(0).path("startAt").asText());
+    }
+
+    private JsonNode 변경_후보_확정(ScheduledFixture f, LocalDateTime target, String scope, String revision, int status) throws Exception {
+        var body = new java.util.HashMap<String, Object>();
+        body.put("startAt", target.toString());
+        body.put("expectedRevision", revision);
+        body.put("scope", scope);
+        return 요청(json(post("/tasks/" + f.taskId + "/reschedule"), body), f.session, status);
+    }
+
     private ScheduledFixture 변경할_일정_준비() throws Exception {
         Session session = 회원가입();
         Calendar_연결_경계를_Stub으로_완료한다(session);
+        return 일정_확정(session, 할_일_저장(session));
+    }
+
+    private ScheduledFixture 일정_확정(Session session, long taskId) throws Exception {
         when(google.resolvePrimaryCalendarId(anyString())).thenReturn("fixture-calendar");
-        long taskId = 할_일_저장(session);
         var generated = 요청(post("/tasks/" + taskId + "/recommendations"), session, 200);
         long candidateId = generated.path("recommendations").get(0).path("id").asLong();
         요청(post("/recommendations/" + candidateId + "/select"), session, 200);

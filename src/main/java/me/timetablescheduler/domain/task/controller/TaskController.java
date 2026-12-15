@@ -12,6 +12,7 @@ import me.timetablescheduler.domain.task.dto.TaskResponse;
 import me.timetablescheduler.domain.task.service.TaskService;
 import me.timetablescheduler.domain.task.service.TaskRescheduleService;
 import me.timetablescheduler.domain.task.service.TaskCancellationService;
+import me.timetablescheduler.domain.task.type.RescheduleScope;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -23,12 +24,18 @@ public class TaskController {
 	private final TaskCancellationService taskCancellationService;
 	private final TaskRescheduleService taskRescheduleService;
 
-	public record RescheduleRequest(@NotNull LocalDateTime startAt, UUID expectedRevision) {}
+	public record RescheduleRequest(@NotNull LocalDateTime startAt, UUID expectedRevision, RescheduleScope scope) {}
+
+	@GetMapping("/{taskId}/reschedule/options")
+	public TaskRescheduleService.Options rescheduleOptions(@PathVariable Long taskId, @RequestParam RescheduleScope scope,
+		@AuthenticationPrincipal CustomUserDetails userDetails) {
+		return taskRescheduleService.options(userDetails.getId(), taskId, scope);
+	}
 
 	@PostMapping("/{taskId}/reschedule")
 	public TaskRescheduleService.Result reschedule(@PathVariable Long taskId, @Valid @RequestBody RescheduleRequest request,
 		@AuthenticationPrincipal CustomUserDetails userDetails) {
-		return taskRescheduleService.start(userDetails.getId(), taskId, request.startAt(), request.expectedRevision());
+		return taskRescheduleService.start(userDetails.getId(), taskId, request.startAt(), request.expectedRevision(), request.scope());
 	}
 
 	@PostMapping("/{taskId}/reschedule/{revision}/check")

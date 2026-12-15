@@ -45,6 +45,28 @@ export function parseHistory(body: unknown, taskId: number): RecommendationRead[
 }
 const OUTCOMES = ['CHANGED', 'UNCHANGED', 'PENDING', 'RETRYABLE', 'EXTERNAL_CHANGE'] as const;
 export type RescheduleOutcome = typeof OUTCOMES[number];
+export type RescheduleScope = 'SAME_DAY' | 'FLEXIBLE_DATE';
+export type RescheduleOption = { startAt: string; endAt: string; fitScore: number; reason: string };
+type RescheduleOptions = {
+  currentStartAt: string;
+  currentEndAt: string;
+  scheduleRevision: string | null;
+  candidates: RescheduleOption[];
+};
+
+function parseRescheduleOptions(body: unknown): RescheduleOptions {
+  const response = body as RescheduleOptions | null;
+  if (!response || !validLocalDateTime(response.currentStartAt) || !validLocalDateTime(response.currentEndAt)
+    || localDateTimeKey(response.currentStartAt) >= localDateTimeKey(response.currentEndAt)
+    || response.scheduleRevision !== null && !/^[0-9a-f-]{36}$/.test(response.scheduleRevision)
+    || !Array.isArray(response.candidates) || response.candidates.length > 3
+    || response.candidates.some((item) => !item || !validLocalDateTime(item.startAt) || !validLocalDateTime(item.endAt)
+      || localDateTimeKey(item.startAt) >= localDateTimeKey(item.endAt)
+      || !Number.isFinite(item.fitScore) || item.fitScore < 0 || item.fitScore > 100 || typeof item.reason !== 'string')) {
+    throw new Error('Invalid reschedule options response');
+  }
+  return response;
+}
 
 function parseOutcome(body: unknown): RescheduleOutcome {
   const outcome = (body as { outcome?: RescheduleOutcome } | null)?.outcome;
@@ -68,9 +90,13 @@ export class TaskReadApi {
     return parseHistory(await this.client.authenticatedRequest(`/tasks/${id}/recommendations?includeHistory=true`), id);
   }
 
-  async reschedule(id: number, startAt: string, expectedRevision: string | null) {
+  async rescheduleOptions(id: number, scope: RescheduleScope, signal: AbortSignal) {
+    return parseRescheduleOptions(await this.client.authenticatedRequest(`/tasks/${id}/reschedule/options?scope=${scope}`, { signal }));
+  }
+
+  async reschedule(id: number, startAt: string, expectedRevision: string | null, scope?: RescheduleScope) {
     return parseOutcome(await this.client.authenticatedRequest(`/tasks/${id}/reschedule`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startAt, expectedRevision }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startAt, expectedRevision, scope }),
     }));
   }
 

@@ -1,10 +1,13 @@
 package me.timetablescheduler.domain.task.service;
 
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -15,10 +18,13 @@ import me.timetablescheduler.domain.preference.PreferenceRepository;
 import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
 import me.timetablescheduler.domain.recommendation.policy.BusyBlock;
+import me.timetablescheduler.domain.recommendation.policy.CandidateSelection;
+import me.timetablescheduler.domain.recommendation.policy.CandidateSlot;
 import me.timetablescheduler.domain.recommendation.policy.RecommendationPolicy;
 import me.timetablescheduler.domain.recommendation.type.RecommendationStatus;
 import me.timetablescheduler.domain.task.Task;
 import me.timetablescheduler.domain.task.TaskRepository;
+import me.timetablescheduler.domain.task.type.RescheduleScope;
 import me.timetablescheduler.domain.task.type.TaskStatus;
 import me.timetablescheduler.domain.timetable.TimetableSlotRepository;
 import me.timetablescheduler.domain.user.reader.UserReader;
@@ -54,9 +60,52 @@ public class TaskRescheduleService {
 
 	public record Result(Outcome outcome) {}
 
-	public Result start(Long userId, Long taskId, LocalDateTime startAt, UUID expectedRevision) {
+	public record MoveOption(LocalDateTime startAt, LocalDateTime endAt, BigDecimal fitScore, String reason) {}
+
+	public record Options(LocalDateTime currentStartAt, LocalDateTime currentEndAt, String scheduleRevision,
+		List<MoveOption> candidates) {}
+
+	@Transactional
+	public Options options(Long userId, Long taskId, RescheduleScope scope) {
+		Recommendation active = lockAndRead(userId, taskId);
+		validateMovable(active);
+		Task task = active.getTask();
+		Preference preference = preferences.findByUserId(userId).orElseGet(() -> Preference.createDefault(task.getUser()));
+		LocalDateTime now = now();
+		var dates = policy.resolveMoveDates(task, scope, now.toLocalDate());
+		String calendarId = calendarId(userId, active);
+		verifyCurrentEvent(userId, active, calendarId);
+		if (dates.isEmpty()) {
+			return new Options(active.currentStartAt(), active.currentEndAt(), active.getScheduleRevision(), List.of());
+		}
+		int gap = preference.getMinimumGapMinutes();
+		var busy = moveBusyBlocks(userId, active, calendarId,
+			dates.getFirst().atTime(preference.getScheduleStartTime()).minusMinutes(gap),
+			dates.getLast().atTime(preference.getScheduleEndTime()).plusMinutes(gap));
+		var previouslyOffered = previousOptions(active, userId);
+		var candidates = policy.generateMoveCandidates(task, preference,
+			timetable.findAllByUserIdOrderByDayOfWeekAscStartTimeAsc(userId),
+			tasks.findAllByUserIdAndStatus(userId, TaskStatus.SCHEDULED), busy, now, dates);
+		LocalDateTime latest = now();
+		if (!latest.isBefore(active.currentStartAt())) {
+			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_STALE);
+		}
+		var ranked = CandidateSelection.selectDiverseCandidates(candidates.stream()
+			.filter(candidate -> latest.isBefore(candidate.startAt()))
+			.filter(candidate -> !excludedOption(active, previouslyOffered, candidate.startAt(), candidate.endAt()))
+			.sorted(Comparator.comparingInt(CandidateSlot::score).reversed())
+			.toList());
+		var score = policy.scorePolicyForMove(task, preference, now.toLocalDate(), dates);
+		var options = ranked.stream()
+			.map(candidate -> new MoveOption(candidate.startAt(), candidate.endAt(), score.fitScore(candidate), candidate.reason()))
+			.sorted(Comparator.comparing(MoveOption::fitScore).reversed())
+			.toList();
+		return new Options(active.currentStartAt(), active.currentEndAt(), active.getScheduleRevision(), options);
+	}
+
+	public Result start(Long userId, Long taskId, LocalDateTime startAt, UUID expectedRevision, RescheduleScope scope) {
 		var transaction = new TransactionTemplate(transactionManager);
-		String revision = transaction.execute(status -> reserve(userId, taskId, startAt, expectedRevision));
+		String revision = transaction.execute(status -> reserve(userId, taskId, startAt, expectedRevision, scope));
 		return transaction.execute(status -> resolve(userId, taskId, revision, RecoveryAction.RETRY));
 	}
 
@@ -65,13 +114,11 @@ public class TaskRescheduleService {
 			.execute(status -> resolve(userId, taskId, revision.toString(), action));
 	}
 
-	private String reserve(Long userId, Long taskId, LocalDateTime startAt, UUID expectedRevision) {
+	private String reserve(Long userId, Long taskId, LocalDateTime startAt, UUID expectedRevision, RescheduleScope scope) {
 		Recommendation active = lockAndRead(userId, taskId);
-		if (active.getPendingRescheduleStartAt() != null) {
-			throw new TaskException(ExceptionCode.CONFLICT_USER_OPERATION);
-		}
+		validateMovable(active);
 		if (!Objects.equals(active.getScheduleRevision(), Objects.toString(expectedRevision, null))
-			|| !active.currentStartAt().isAfter(now()) || active.currentStartAt().equals(startAt)) {
+			|| active.currentStartAt().equals(startAt)) {
 			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_STALE);
 		}
 		if (startAt.getSecond() != 0 || startAt.getNano() != 0 || startAt.getYear() > 9999) {
@@ -81,19 +128,50 @@ public class TaskRescheduleService {
 		LocalDateTime endAt = startAt.plusMinutes(task.getDurationMinutes());
 		Preference preference = preferences.findByUserId(userId).orElseGet(() -> Preference.createDefault(task.getUser()));
 		validateConditions(task, preference, startAt, endAt);
+		if (scope != null && (!policy.meetsMoveConditions(task, preference, startAt, endAt, now())
+			|| !policy.resolveMoveDates(task, scope, now().toLocalDate()).contains(startAt.toLocalDate())
+			|| excludedOption(active, previousOptions(active, userId), startAt, endAt))) {
+			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_CONDITIONS);
+		}
 
-		String calendarId = active.getGoogleCalendarId();
-		if (calendarId == null) {
-			calendarId = calendar.resolvePrimaryCalendarId(userId);
-		}
-		EventTiming observed = calendar.readMovableEvent(userId, calendarId, active.getGoogleEventId());
-		if (!observed.matches(active.currentStartAt(), active.currentEndAt())) {
-			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
-		}
+		String calendarId = calendarId(userId, active);
+		EventTiming observed = verifyCurrentEvent(userId, active, calendarId);
 		validateAvailability(userId, active, preference, calendarId, startAt, endAt);
 		String revision = UUID.randomUUID().toString();
 		active.reserveReschedule(startAt, observed.etag(), revision, calendarId);
 		return revision;
+	}
+
+	private void validateMovable(Recommendation active) {
+		if (active.getPendingRescheduleStartAt() != null) {
+			throw new TaskException(ExceptionCode.CONFLICT_USER_OPERATION);
+		}
+		if (!active.currentStartAt().isAfter(now())) {
+			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_STALE);
+		}
+	}
+
+	private String calendarId(Long userId, Recommendation active) {
+		return active.getGoogleCalendarId() != null ? active.getGoogleCalendarId() : calendar.resolvePrimaryCalendarId(userId);
+	}
+
+	private EventTiming verifyCurrentEvent(Long userId, Recommendation active, String calendarId) {
+		EventTiming observed = calendar.readMovableEvent(userId, calendarId, active.getGoogleEventId());
+		if (!observed.matches(active.currentStartAt(), active.currentEndAt())) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_EVENT_MISMATCH);
+		}
+		return observed;
+	}
+
+	private List<Recommendation> previousOptions(Recommendation active, Long userId) {
+		// Selection rejects the siblings in its current batch. Earlier batches were expired.
+		return recommendations.findAllByTaskIdAndUserIdAndStatus(active.getTask().getId(), userId, RecommendationStatus.REJECTED);
+	}
+
+	private boolean excludedOption(Recommendation active, List<Recommendation> rejected, LocalDateTime start, LocalDateTime end) {
+		return active.currentStartAt().equals(start) && active.currentEndAt().equals(end)
+			|| active.getRecommendedStartAt().equals(start) && active.getRecommendedEndAt().equals(end)
+			|| rejected.stream().anyMatch(item -> item.getRecommendedStartAt().equals(start) && item.getRecommendedEndAt().equals(end));
 	}
 
 	private Result resolve(Long userId, Long taskId, String revision, RecoveryAction action) {
@@ -179,18 +257,23 @@ public class TaskRescheduleService {
 	private void validateAvailability(Long userId, Recommendation active, Preference preference, String calendarId,
 		LocalDateTime startAt, LocalDateTime endAt) {
 		int gap = preference.getMinimumGapMinutes();
-		var busy = new ArrayList<>(calendar.getBusyBlocksExceptEvent(userId, calendarId, active.getGoogleEventId(),
-			startAt.minusMinutes(gap), endAt.plusMinutes(gap)));
+		var busy = moveBusyBlocks(userId, active, calendarId, startAt.minusMinutes(gap), endAt.plusMinutes(gap));
+		if (!policy.isMoveTimeFree(active.getTask(), preference, timetable.findAllByUserIdOrderByDayOfWeekAscStartTimeAsc(userId),
+			tasks.findAllByUserIdAndStatus(userId, TaskStatus.SCHEDULED), busy, startAt, endAt)) {
+			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_CONFLICT);
+		}
+	}
+
+	private List<BusyBlock> moveBusyBlocks(Long userId, Recommendation active, String calendarId,
+		LocalDateTime from, LocalDateTime to) {
+		var busy = new ArrayList<>(calendar.getBusyBlocksExceptEvent(userId, calendarId, active.getGoogleEventId(), from, to));
 		for (Recommendation pending : recommendations.findAllByUserIdAndPendingRescheduleStartAtIsNotNull(userId)) {
 			if (!Objects.equals(active.getId(), pending.getId())) {
 				LocalDateTime reserved = pending.getPendingRescheduleStartAt();
 				busy.add(new BusyBlock(reserved, reserved.plusMinutes(pending.getTask().getDurationMinutes())));
 			}
 		}
-		if (!policy.isMoveTimeFree(active.getTask(), preference, timetable.findAllByUserIdOrderByDayOfWeekAscStartTimeAsc(userId),
-			tasks.findAllByUserIdAndStatus(userId, TaskStatus.SCHEDULED), busy, startAt, endAt)) {
-			throw new TaskException(ExceptionCode.TASK_RESCHEDULE_CONFLICT);
-		}
+		return busy;
 	}
 
 	private LocalDateTime now() {

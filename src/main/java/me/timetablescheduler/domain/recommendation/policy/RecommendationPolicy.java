@@ -21,6 +21,7 @@ import me.timetablescheduler.domain.preference.type.DeadlineTiming;
 import me.timetablescheduler.domain.preference.type.ScheduleDensity;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.Task;
+import me.timetablescheduler.domain.task.type.RescheduleScope;
 import me.timetablescheduler.domain.timetable.TimetableSlot;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Component;
 public class RecommendationPolicy {
 	private static final ZoneId SEOUL_ZONE_ID = ZoneId.of("Asia/Seoul");
 	private final Clock clock;
+	private static final int DEFAULT_SEARCH_DAYS = 14;
 	private static final int BASE_SCORE = 50;
 	private static final int PREFERRED_TIME_RANGE_SCORE = 30;
 	private static final int ALTERNATIVE_TIME_RANGE_SCORE = 15;
@@ -70,15 +72,29 @@ public class RecommendationPolicy {
 		Task task, Preference preference, List<TimetableSlot> timetableSlots,
 		List<Task> scheduledTasks, List<BusyBlock> calendarBusyBlocks, LocalDateTime now
 	) {
+		return generateCandidates(task, preference, timetableSlots, scheduledTasks, calendarBusyBlocks, now,
+			resolveCandidateDates(task, now.toLocalDate()), false);
+	}
+
+	public List<CandidateSlot> generateMoveCandidates(Task task, Preference preference, List<TimetableSlot> timetableSlots,
+		List<Task> scheduledTasks, List<BusyBlock> calendarBusyBlocks, LocalDateTime now, List<LocalDate> dates) {
+		return generateCandidates(task, preference, timetableSlots, scheduledTasks, calendarBusyBlocks, now, dates, true);
+	}
+
+	private List<CandidateSlot> generateCandidates(Task task, Preference preference, List<TimetableSlot> timetableSlots,
+		List<Task> scheduledTasks, List<BusyBlock> calendarBusyBlocks, LocalDateTime now, List<LocalDate> dates,
+		boolean moving) {
+		LocalTime requestedStart = moving ? null : task.getPreferredStartTime();
 		List<CandidateSlot> candidates = new ArrayList<>();
 		List<BusyBlock> safeCalendar = calendarBusyBlocks == null ? List.of() : calendarBusyBlocks;
-		for (LocalDate date : resolveCandidateDates(task, now.toLocalDate())) {
+		for (LocalDate date : dates) {
 			// 충돌 검사는 여유 시간이 닿는 인접 날짜까지, 밀도 점수는 기존 당일 입력을 사용한다.
 			List<BusyBlock> scoringBusy = buildBusyBlocks(date, timetableSlots, scheduledTasks, safeCalendar, task);
-			for (LocalTime time : candidateStartTimes(task, preference, date)) {
+			for (LocalTime time : candidateStartTimes(task, preference, date, requestedStart)) {
 				LocalDateTime start = date.atTime(time);
 				LocalDateTime end = start.plusMinutes(task.getDurationMinutes());
-				if (!meetsRequestConditions(task, preference, start, end, now)) {
+				if (!(moving ? meetsMoveConditions(task, preference, start, end, now)
+					: meetsRequestConditions(task, preference, start, end, now))) {
 					continue;
 				}
 				List<BusyBlock> collisionBusy = buildSelectionBusyBlocks(start, end,
@@ -86,24 +102,24 @@ public class RecommendationPolicy {
 				if (conflictsWithBusyBlocks(start, end, collisionBusy, preference.getMinimumGapMinutes())) {
 					continue;
 				}
-				int score = calculateScore(task, preference, start, end, scoringBusy, now.toLocalDate());
-				RecommendationMatchType type = classify(task, start, end);
-				String detail = buildReason(task, preference, start, end, scoringBusy);
-				String reason = describeRequest(task, type) + (detail.isBlank() ? "" : ", " + detail);
+				int score = calculateScore(task, preference, start, end, scoringBusy, now.toLocalDate(), requestedStart);
+				RecommendationMatchType type = moving ? classifyMove(task, start, end) : classify(task, start, end);
+				String detail = buildReason(task, preference, start, end, scoringBusy, requestedStart);
+				String reason = moving ? detail : describeRequest(task, type) + (detail.isBlank() ? "" : ", " + detail);
 				candidates.add(new CandidateSlot(start, end, score, reason, type));
 			}
 		}
 		return candidates;
 	}
 
-	private Set<LocalTime> candidateStartTimes(Task task, Preference preference, LocalDate date) {
+	private Set<LocalTime> candidateStartTimes(Task task, Preference preference, LocalDate date, LocalTime requestedStart) {
 		TreeSet<LocalTime> starts = new TreeSet<>();
 		for (LocalDateTime start = date.atTime(preference.getScheduleStartTime());
 			!start.plusMinutes(task.getDurationMinutes()).isAfter(date.atTime(preference.getScheduleEndTime()));
 			start = start.plusMinutes(CANDIDATE_SEARCH_INTERVAL_MINUTES)) {
 			starts.add(start.toLocalTime());
 		}
-		if (task.getPreferredStartTime() != null) starts.add(task.getPreferredStartTime());
+		if (requestedStart != null) starts.add(requestedStart);
 		return starts;
 	}
 
@@ -121,7 +137,7 @@ public class RecommendationPolicy {
 		Set<String> reasons = new LinkedHashSet<>();
 		Set<String> conflictingSources = new LinkedHashSet<>();
 		for (LocalDate date : requestedDates) {
-			for (LocalTime time : candidateStartTimes(task, preference, date)) {
+			for (LocalTime time : candidateStartTimes(task, preference, date, task.getPreferredStartTime())) {
 				LocalDateTime start = date.atTime(time);
 				LocalDateTime end = start.plusMinutes(task.getDurationMinutes());
 				if (classify(task, start, end) != RecommendationMatchType.EXACT) continue;
@@ -234,6 +250,35 @@ public class RecommendationPolicy {
 		return !conflictsWithBusyBlocks(start, end, busyBlocks, gap);
 	}
 
+	// The selected scope replaces the original exact date and start time for this move only.
+	public List<LocalDate> resolveMoveDates(Task task, RescheduleScope scope, LocalDate today) {
+		boolean sameDay = scope == RescheduleScope.SAME_DAY;
+		LocalDate currentDate = task.getScheduledStartAt().toLocalDate();
+		LocalDate explicitStart = task.getPreferredStartDate();
+		LocalDate explicitEnd = task.getPreferredEndDate();
+		LocalDate first = sameDay ? currentDate : explicitStart != null && explicitStart.isAfter(today) ? explicitStart : today;
+		LocalDate last = sameDay ? currentDate : explicitEnd != null ? explicitEnd : today.plusDays(DEFAULT_SEARCH_DAYS - 1);
+		if (task.getDeadline() != null && last.isAfter(task.getDeadline())) last = task.getDeadline();
+		return first.datesUntil(last.isBefore(first) ? first : last.plusDays(1))
+			.filter(date -> !date.isBefore(today) && !task.isDateExcluded(date))
+			.filter(date -> explicitStart == null || !date.isBefore(explicitStart))
+			.filter(date -> explicitEnd == null || !date.isAfter(explicitEnd))
+			.toList();
+	}
+
+	public boolean meetsMoveConditions(Task task, Preference preference, LocalDateTime start, LocalDateTime end,
+		LocalDateTime now) {
+		return canMoveTo(task, preference, start, end, now)
+			&& (!Boolean.TRUE.equals(task.getTimeRequired()) || !hasTimeRange(task.getPreferredTimeRange())
+				|| matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end));
+	}
+
+	private RecommendationMatchType classifyMove(Task task, LocalDateTime start, LocalDateTime end) {
+		if (!hasTimeRange(task.getPreferredTimeRange())) return RecommendationMatchType.GENERAL;
+		return matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end)
+			? RecommendationMatchType.EXACT : RecommendationMatchType.TIME_CHANGED;
+	}
+
 	/** 생성·선택·Calendar 조회에 함께 사용하는 실제 탐색 날짜다. */
 	public List<LocalDate> resolveCandidateDates(Task task, LocalDate today) {
 		boolean dateHard = task.getDateRequired() == null || task.getDateRequired();
@@ -257,12 +302,12 @@ public class RecommendationPolicy {
 			last = task.getPreferredEndDate();
 			if (requested != null) {
 				first = first.isAfter(requested) ? first : requested;
-				LocalDate limit = requested.plusDays(13);
+				LocalDate limit = requested.plusDays(DEFAULT_SEARCH_DAYS - 1);
 				last = last.isBefore(limit) ? last : limit;
 			}
 		} else {
 			first = requested != null ? requested : today;
-			last = first.plusDays(13);
+			last = first.plusDays(DEFAULT_SEARCH_DAYS - 1);
 		}
 		if (first.isBefore(today)) first = today;
 		if (task.getPreferredStartDate() != null && first.isBefore(task.getPreferredStartDate())) first = task.getPreferredStartDate();
@@ -446,29 +491,17 @@ public class RecommendationPolicy {
 		LocalDateTime start,
 		LocalDateTime end,
 		List<BusyBlock> busyBlocks,
-		LocalDate baseDate
+		LocalDate baseDate,
+		LocalTime requestedStart
 	) {
 		return BASE_SCORE
-			+ calculateTimeScore(task, preference, start, end)
+			+ calculateTimeScore(task, preference, start, end, requestedStart)
 			+ calculateDateScore(task, preference, start.toLocalDate(), baseDate)
 			+ calculateDensityScore(preference, start, end, busyBlocks);
 	}
 
 	public RecommendationScorePolicy scorePolicyFor(Task task, Preference preference, LocalDate baseDate) {
-		int maximumTimeScore = task.getPreferredStartTime() != null || hasTimeRange(effectiveTimeRange(task, preference))
-			? PREFERRED_TIME_RANGE_SCORE : 0;
-		int maximumDeadlineScore = task.getDeadline() == null ? 0 : switch (preference.getDeadlineTiming()) {
-			case ASAP -> DEADLINE_ASAP_MAX_SCORE;
-			case NEAR_DEADLINE -> DEADLINE_NEAR_MAX_SCORE;
-			case BALANCED -> DEADLINE_BALANCED_MAX_SCORE;
-		};
-		int maximumDensityScore = switch (preference.getScheduleDensity()) {
-			case COMPACT -> DENSITY_COMPACT_SCORE;
-			case BALANCED -> DENSITY_BALANCED_SCORE;
-			case RELAXED -> DENSITY_RELAXED_SCORE;
-		};
-		int maximum = BASE_SCORE + maximumTimeScore + maximumDeadlineScore
-			+ task.getPriority().calculateDateScore(0) + maximumDensityScore;
+		int maximum = maximumScore(task, preference, task.getPreferredStartTime() != null);
 		if (!hasRequestedDateOrTime(task)) {
 			return new RecommendationScorePolicy(maximum, 0);
 		}
@@ -484,14 +517,43 @@ public class RecommendationPolicy {
 		return new RecommendationScorePolicy(maximum, maximum - exactMinimum + 1);
 	}
 
+	public RecommendationScorePolicy scorePolicyForMove(Task task, Preference preference, LocalDate today,
+		List<LocalDate> searchDates) {
+		int maximum = maximumScore(task, preference, false);
+		if (!hasTimeRange(task.getPreferredTimeRange())) return new RecommendationScorePolicy(maximum, 0);
+		int minimumDateScore = searchDates.stream()
+			.mapToInt(date -> calculateDateScore(task, preference, date, today))
+			.min().orElse(0);
+		int exactMinimum = BASE_SCORE + PREFERRED_TIME_RANGE_SCORE + minimumDateScore;
+		return new RecommendationScorePolicy(maximum, maximum - exactMinimum + 1);
+	}
+
+	private int maximumScore(Task task, Preference preference, boolean hasExactStart) {
+		int maximumTimeScore = hasExactStart || hasTimeRange(effectiveTimeRange(task, preference))
+			? PREFERRED_TIME_RANGE_SCORE : 0;
+		int maximumDeadlineScore = task.getDeadline() == null ? 0 : switch (preference.getDeadlineTiming()) {
+			case ASAP -> DEADLINE_ASAP_MAX_SCORE;
+			case NEAR_DEADLINE -> DEADLINE_NEAR_MAX_SCORE;
+			case BALANCED -> DEADLINE_BALANCED_MAX_SCORE;
+		};
+		int maximumDensityScore = switch (preference.getScheduleDensity()) {
+			case COMPACT -> DENSITY_COMPACT_SCORE;
+			case BALANCED -> DENSITY_BALANCED_SCORE;
+			case RELAXED -> DENSITY_RELAXED_SCORE;
+		};
+		return BASE_SCORE + maximumTimeScore + maximumDeadlineScore
+			+ task.getPriority().calculateDateScore(0) + maximumDensityScore;
+	}
+
 	private int calculateDateScore(Task task, Preference preference, LocalDate date, LocalDate baseDate) {
 		int deadlineScore = task.getDeadline() == null ? 0 : calculateDeadlineScore(task, preference, date, baseDate);
 		return deadlineScore + calculatePriorityScore(task, date, baseDate);
 	}
 
-	private int calculateTimeScore(Task task, Preference preference, LocalDateTime start, LocalDateTime end) {
-		if (task.getPreferredStartTime() != null) {
-			if (task.getPreferredStartTime().equals(start.toLocalTime())) {
+	private int calculateTimeScore(Task task, Preference preference, LocalDateTime start, LocalDateTime end,
+		LocalTime requestedStart) {
+		if (requestedStart != null) {
+			if (requestedStart.equals(start.toLocalTime())) {
 				return PREFERRED_TIME_RANGE_SCORE;
 			}
 			return matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end) ? ALTERNATIVE_TIME_RANGE_SCORE : 0;
@@ -611,12 +673,13 @@ public class RecommendationPolicy {
 		Preference preference,
 		LocalDateTime start,
 		LocalDateTime end,
-		List<BusyBlock> busyBlocks
+		List<BusyBlock> busyBlocks,
+		LocalTime requestedStart
 	) {
 		List<String> reasons = new ArrayList<>();
 
-		if (task.getPreferredStartTime() != null) {
-			if (task.getPreferredStartTime().equals(start.toLocalTime())) {
+		if (requestedStart != null) {
+			if (requestedStart.equals(start.toLocalTime())) {
 				reasons.add("요청한 시작 시각과 일치합니다");
 			} else if (matchesPreferredTimeRange(task.getPreferredTimeRange(), start, end)) {
 				reasons.add("요청 시간대 안에서 다른 시작 시각을 찾았습니다");

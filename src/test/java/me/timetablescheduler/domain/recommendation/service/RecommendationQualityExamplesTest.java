@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.task.Task;
 import me.timetablescheduler.domain.task.type.*;
@@ -19,13 +18,11 @@ class RecommendationQualityExamplesTest {
     final User user = new User("Fixture", "fixture@example.com", "encodedPassword");
     final RecommendationPolicy policy = new RecommendationPolicy(Clock.fixed(NOW.toInstant(ZoneOffset.ofHours(9)), ZoneId.of("Asia/Seoul")));
     final Preference preference = Preference.create(user,PreferredTimeRange.ANYTIME,LocalTime.of(9,0),LocalTime.of(22,0),0,ScheduleDensity.BALANCED,DeadlineTiming.ASAP);
-    final RecommendationService service = new RecommendationService(null,null,null,null,null,policy,null,null,null,null);
 
-    @SuppressWarnings("unchecked")
     List<CandidateSlot> 후보_선정(Task task) {
         var candidates = policy.generateCandidates(task,preference,List.of(),List.of(),List.of(),NOW).stream()
             .sorted(Comparator.comparingInt(CandidateSlot::score).reversed()).toList();
-        List<CandidateSlot> top = ReflectionTestUtils.invokeMethod(service,"selectDiverseCandidates",candidates);
+        List<CandidateSlot> top = CandidateSelection.selectDiverseCandidates(candidates);
         assertTrue(top.size()<=3);
         for(int i=1;i<top.size();i++) assertTrue(top.get(i-1).score()>=top.get(i).score());
         for(int i=0;i<top.size();i++) {
@@ -96,4 +93,25 @@ class RecommendationQualityExamplesTest {
             top.stream().map(c->c.startAt().toLocalTime()).toList());
     }
 
+    @Test
+    void 재추천_기본_기간은_오늘을_포함한_14일이고_같은_날은_현재_확정일에_맞춘다() {
+        var task = Task.create(user, "공부", TaskCategory.STUDY, 60, TODAY.plusDays(20), null, null, null,
+            null, null, TaskPriority.NORMAL, null, true, false, null);
+        task.schedule(TODAY.plusDays(20).atTime(19, 0), TODAY.plusDays(20).atTime(20, 0));
+        var flexible = policy.resolveMoveDates(task, RescheduleScope.FLEXIBLE_DATE, TODAY);
+        assertEquals(14, flexible.size());
+        assertEquals(TODAY, flexible.getFirst());
+        assertEquals(TODAY.plusDays(13), flexible.getLast());
+        assertEquals(List.of(TODAY.plusDays(20)), policy.resolveMoveDates(task, RescheduleScope.SAME_DAY, TODAY));
+    }
+
+    @Test
+    void 재추천은_명시한_기간이_기본_14일_밖에_있어도_마감일까지_유지한다() {
+        LocalDate first = TODAY.plusDays(20);
+        var task = Task.create(user, "공부", TaskCategory.STUDY, 60, first, null, first, first.plusDays(7),
+            null, first.plusDays(2), TaskPriority.NORMAL, null, true, false, null);
+        task.schedule(first.atTime(19, 0), first.atTime(20, 0));
+        assertEquals(List.of(first, first.plusDays(1), first.plusDays(2)),
+            policy.resolveMoveDates(task, RescheduleScope.FLEXIBLE_DATE, TODAY));
+    }
 }
