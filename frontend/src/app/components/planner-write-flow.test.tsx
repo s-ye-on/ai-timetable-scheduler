@@ -265,6 +265,31 @@ it('자동_추천_응답이_유실되면_상태를_조회해_이미_저장된_�
     .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);
 });
 
+it('상세_재조회에서_접근이_거부되면_기존_카드를_숨기고_등록을_막는다', async () => {
+  const fixture = createTaskFixture([fixtureTask(1)], { 1: [fixtureRecommendation(1)] });
+  const original = fixture.transport.getMockImplementation()!;
+  let releaseTaskRefresh: ((response: Response) => void) | undefined;
+  let holdTaskRefresh = false;
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/1' && holdTaskRefresh
+    ? new Promise((resolve) => { releaseTaskRefresh = resolve; })
+    : original(path, options));
+
+  window.history.replaceState(null, '', '/#planner?taskId=1');
+  mount(fixture);
+  const detail = await screen.findByRole('region', { name: '할 일 1' });
+  await screen.findByRole('heading', { name: '저장된 추천 후보' });
+  holdTaskRefresh = true;
+  await userEvent.click(screen.getByRole('button', { name: '작업 상태 새로고침' }));
+  expect(releaseTaskRefresh).toBeDefined();
+  expect(detail).toBeVisible();
+
+  await act(async () => releaseTaskRefresh?.(fixtureJson({}, 403)));
+  expect(await screen.findByRole('alert')).toHaveTextContent('접근 권한을 확인해 주세요.');
+  expect(detail).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Google Calendar에 등록' })).not.toBeInTheDocument();
+  expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0);
+});
+
 it('분석_저장_직후_서버가_저장한_제외_요일을_상세_화면에_표시한다', async () => {
   const fixture = createTaskFixture();
   const read = fixture.transport.getMockImplementation()!;
@@ -433,28 +458,53 @@ function mount(fixture = planningFixture()) {
   return { ...fixture, ...render(<AppRoutes client={new AuthClient(localStorage, fixture.transport)} />) };
 }
 
-it('분석_조건을_먼저_보여주고_추천을_한_번_자동_실행하며_등록하지_않는다', async () => {
+it('자동_추천_후_상세_재조회가_늦어도_카드를_유지하고_한_번만_추천한다', async () => {
   const fixture = planningFixture();
   const original = fixture.transport.getMockImplementation()!;
   let finishRecommendation!: () => Promise<void>;
-  fixture.transport.mockImplementation((path, options) => path === '/tasks/7/recommendations'
-    ? new Promise((resolve, reject) => {
-      finishRecommendation = async () => { await original(path, options).then(resolve, reject); };
-    })
-    : original(path, options));
+  let releaseTaskRefresh: ((response: Response) => void) | undefined;
+  let recommendationCompleted = false;
+  fixture.transport.mockImplementation((path, options) => {
+    if (path === '/tasks/7' && recommendationCompleted) {
+      return new Promise((resolve) => { releaseTaskRefresh = resolve; });
+    }
+    if (path === '/tasks/7/recommendations' && options?.method === 'POST') {
+      return new Promise((resolve, reject) => {
+        finishRecommendation = async () => {
+          recommendationCompleted = true;
+          await original(path, options).then(resolve, reject);
+        };
+      });
+    }
+    return original(path, options);
+  });
   render(<AppRoutes client={new AuthClient(localStorage, fixture.transport)} />, { reactStrictMode: true });
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '목요일 19시 10분에 알고리즘 공부 1시간');
   await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
-  expect(await screen.findByRole('region', { name: '알고리즘 공부' })).toBeVisible();
+  const detail = await screen.findByRole('region', { name: '알고리즘 공부' });
+  expect(detail).toBeVisible();
   expect(window.location.hash).toBe('#planner?taskId=7');
   expect(screen.getByText('19:10:00 · 저녁')).toBeVisible();
   expect(await screen.findByRole('button', { name: '가능한 시간 찾는 중…' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: '이 시간 선택' })).not.toBeInTheDocument();
   await act(async () => finishRecommendation());
+  expect(releaseTaskRefresh).toBeDefined();
+  expect(screen.getByRole('region', { name: '알고리즘 공부' })).toBe(detail);
+  expect(screen.getByText(/최신 상태를 확인 중이에요/)).toBeVisible();
   expect(await screen.findByText('서버에서 확인한 추천 안내')).toBeVisible();
   expect(await screen.findByText('정확히 일치하는 시간대가 존재해요!')).toBeVisible();
   expect(screen.getByText('다른 대안도 있어요')).toBeVisible();
+  expect(within(detail).getByText('19:10:00 · 저녁')).toBeVisible();
+  expect(within(detail).getByRole('button', { name: '다시 추천받기' })).toBeDisabled();
+  for (const button of screen.getAllByRole('button', { name: '이 시간 선택' })) expect(button).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Google Calendar에 등록' })).toBeDisabled();
+
+  const refreshedTask = await (await original('/tasks/7')).json();
+  await act(async () => releaseTaskRefresh?.(fixtureJson({ ...refreshedTask, title: '갱신된 알고리즘 공부' })));
+  expect(screen.getByRole('region', { name: '갱신된 알고리즘 공부' })).toBe(detail);
+  expect(screen.queryByText(/최신 상태를 확인 중이에요/)).not.toBeInTheDocument();
+  expect(within(detail).getByRole('button', { name: '다시 추천받기' })).toBeEnabled();
   expect(screen.getAllByLabelText(/추천 적합도/).map((node) => node.textContent)).toEqual(['91.4점추천 적합도', '88.8점추천 적합도']);
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
     .toEqual(['/tasks/natural-language', '/tasks/7/recommendations']);

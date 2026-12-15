@@ -10,7 +10,15 @@ export function useRemoteRead<T>(request: () => Promise<T>) {
       .catch((error: unknown) => { if (active) setResult({ request, attempt, data: null, error, loading: false }); });
     return () => { active = false; };
   }, [request, attempt]);
-  const current = result?.request === request && result.attempt === attempt ? result : null;
+  const sameRequest = result?.request === request ? result : null;
+  const current = sameRequest?.attempt === attempt ? sameRequest : null;
   const refresh = useCallback(() => setAttempt((value) => value + 1), []);
-  return { data: current?.data ?? null, error: current?.error ?? null, loading: current?.loading ?? true, refresh, attempt };
+  return {
+    data: current?.data ?? null,
+    dataWhileRefreshing: current ? null : sameRequest?.data ?? null,
+    error: current?.error ?? null,
+    loading: current?.loading ?? true,
+    refresh,
+    attempt,
+  };
 }

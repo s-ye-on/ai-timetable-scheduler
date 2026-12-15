@@ -64,7 +64,9 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
   takeAutoRecommendation: (taskId: number) => boolean;
 }) {
   const readTask = useCallback(() => api.read(id), [api, id]); const readHistory = useCallback(() => api.history(id), [api, id]);
-  const taskQuery = useRemoteRead(readTask); const history = useRemoteRead(readHistory); const task = taskQuery.data;
+  const taskQuery = useRemoteRead(readTask); const history = useRemoteRead(readHistory);
+  const latestTask = taskQuery.data;
+  const task = latestTask ?? taskQuery.dataWhileRefreshing;
   const planning = useMemo(() => new TaskPlanningApi(client), [client]);
   const calendarApi = useMemo(() => new CalendarApi(client), [client]);
   const readCalendar = useCallback(() => calendarApi.status(), [calendarApi]); const calendar = useRemoteRead(readCalendar);
@@ -77,7 +79,7 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
   const lastCheck = useRef(-1);
   const registrationFailure = registration.error ? registrationError(registration.error) : null;
   const failure = generation.error ? plannerError(generation.error, 'generation') : null;
-  useEffect(() => { if (task) onResolved(task); }, [task, onResolved]);
+  useEffect(() => { if (latestTask) onResolved(latestTask); }, [latestTask, onResolved]);
   function refresh() {
     if (generation.pending || gate.pending) return;
     generation.invalidate(); setSelectedId(null);
@@ -100,10 +102,10 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
   const busy = generation.pending || gate.pending || gate.requiresCheck || !!check;
   const [moveNotice, setMoveNotice] = useState(false);
   function refreshSchedule() { taskQuery.refresh(); history.refresh(); calendar.refresh(); }
-  const current = task && !taskQuery.loading && !history.loading && !history.error && history.data ? currentSync(task, history.data) : null;
+  const current = latestTask && !history.loading && !history.error && history.data ? currentSync(latestTask, history.data) : null;
   const reserved = history.data?.some((item) => item.status === 'SELECTED' || item.status === 'SYNC_FAILED');
-  const canChoose = task?.status === 'UNSCHEDULED' && !busy && !reading && !reserved;
-  const canGenerate = task?.status === 'UNSCHEDULED' && history.data !== null && !busy && !reserved && !failure?.uncertain;
+  const canChoose = latestTask?.status === 'UNSCHEDULED' && !busy && !reading && !reserved;
+  const canGenerate = latestTask?.status === 'UNSCHEDULED' && history.data !== null && !busy && !reserved && !failure?.uncertain;
   function submit(item: RecommendationRead, retry = false) {
     if (busy || reading || calendar.data !== true || registrationFailure?.manual) return;
     if (retry ? !current || current.id !== item.id || !item.syncRetryable || !['SELECTED', 'SYNC_FAILED'].includes(item.status)
@@ -131,12 +133,14 @@ function RestoredTask({ api, client, id, onResolved, takeAutoRecommendation }: {
       {!gate.pending && (gate.requiresCheck || check) && <div className="notice warning" role="status"><div><strong>서버의 등록 결과를 확인하고 있어요</strong><p>확인 전에는 재등록·재추천하지 않아요. 조회에 실패했다면 상태를 다시 확인해 주세요.</p><button className="btn btn-secondary btn-sm" onClick={refresh} disabled={taskQuery.loading || history.loading || calendar.loading}>등록 상태 다시 확인</button></div></div>}
       {registrationFailure && current?.status !== 'SYNCED' && <div className="notice error" role="alert"><div><strong>{registrationFailure.title}</strong><p>{registrationFailure.message}</p></div></div>}
 
-    <RemoteReadNotice {...taskQuery} label="할 일 상세를" onRetry={refresh} />
-    {task && <><div className="restored-inline" role="status"><TimetableIcon name="check" />저장된 일정 조건을 불러왔어요.</div>
+    <RemoteReadNotice loading={taskQuery.loading && !task} error={taskQuery.error} label="할 일 상세를" onRetry={refresh} />
+    {task && <><div className="restored-inline" role="status"><TimetableIcon name="check" />{taskQuery.loading
+      ? '저장된 조건을 보여드리고 있어요. 최신 상태를 확인 중이에요.'
+      : '저장된 일정 조건을 불러왔어요.'}</div>
       <section className="card card-pad task-detail" aria-labelledby="task-detail-title"><div className="analysis-header"><span className="task-symbol color-lavender"><TimetableIcon name="book" /></span><div className="od-fill"><h2 id="task-detail-title">{task.title}</h2><p>{current?.rescheduledStartAt ? '처음 분석한 요청 조건과 변경된 확정 시간을 함께 보여드려요.' : '저장된 일정 조건이에요.'}</p></div><span className="badge neutral">{TASK_LABELS[task.status]}</span></div>
         {task.status !== 'UNSCHEDULED' && <div className="notice"><div><strong>{TASK_LABELS[task.status]}</strong><p>미확정 할 일과 구분하며 Calendar 등록 결과는 아래에서 확인해요.</p></div></div>}
         {task.status === 'SCHEDULED' && <div className="scheduled-detail">{task.scheduledStartAt && task.scheduledEndAt ? <p><strong>{taskDateLabel(task.scheduledStartAt)}</strong><br />{taskTimeLabel(task.scheduledStartAt)}–{taskTimeLabel(task.scheduledEndAt)}</p> : <p>확정 날짜·시간을 확인해 주세요.</p>}
-          <TaskSyncBadge task={task} history={history.data} loading={history.loading} error={history.error} />
+          <TaskSyncBadge task={task} history={history.data} loading={taskQuery.loading || history.loading} error={history.error} />
           {moveNotice && <p role="status">일정 시간을 변경했어요.</p>}
           {current && !busy && <TaskRescheduleAction task={task} sync={current} api={api} onRefresh={refreshSchedule}
             onChanged={() => { setMoveNotice(true); refreshSchedule(); }} />}</div>}
