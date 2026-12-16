@@ -44,6 +44,7 @@ it('서울_오늘에_수업과_확정_일정만_시간순으로_표시하고_각
   const panel = await schedule();
   expect(await panel.findByText('오늘, 10월 26일 월요일')).toBeVisible();
   expect(await panel.findByText('3개 일정')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: '이번 주 수업' })).not.toBeInTheDocument();
   expect(panel.getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent))
     .toEqual(['조깅', '데이터베이스', '알고리즘 스터디']);
   expect(panel.getByRole('link', { name: /알고리즘 스터디/ })).toHaveAttribute('href', '/#planner?taskId=1');
@@ -56,6 +57,28 @@ it('서울_오늘에_수업과_확정_일정만_시간순으로_표시하고_각
   expect(course).toHaveFocus();
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/timetable-slots')).toHaveLength(1);
   expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks')).toHaveLength(1);
+});
+
+it('서울_기준_진행_중인_일정은_바로_보이고_종료한_일정은_접힌_목록에서_볼_수_있다', async () => {
+  const ongoing = {
+    ...task, id: 2, title: '진행 중인 일정',
+    scheduledStartAt: '2026-10-25T23:40', scheduledEndAt: '2026-10-26T00:10',
+  };
+  const ended = {
+    ...ongoing, id: 3, title: '끝난 일정',
+    scheduledEndAt: '2026-10-26T00:01',
+  };
+  mount(createTaskFixture([ended, task, ongoing], { 3: [fixtureRecommendation(3, 'CANCEL_PENDING')] }));
+  const management = within(await screen.findByRole('region', { name: '확정된 일정' }));
+  const upcoming = within(await management.findByRole('list', { name: '다가오는 일정' }));
+  expect(upcoming.getAllByRole('link').map(link => link.textContent)).toEqual([ongoing.title, task.title]);
+  expect(management.queryByRole('link', { name: ended.title })).not.toBeInTheDocument();
+  await userEvent.click(management.getByText('지난 일정', { selector: 'summary' }));
+  const history = within(management.getByRole('list', { name: '지난 일정' }));
+  expect(history.getByRole('link', { name: ended.title })).toHaveAttribute('href', '/#planner?taskId=3');
+
+  await userEvent.click(management.getByRole('button', { name: '일정 목록 새로고침' }));
+  expect(await management.findByRole('link', { name: ended.title })).toBeVisible();
 });
 
 it('주간으로_전환하고_주말과_다음_주를_봐도_입력과_소요_시간을_유지하고_추가_조회하지_않는다', async () => {
@@ -197,4 +220,27 @@ it('홈의_시간_변경을_확정하면_일정이_자동_갱신되고_취소하
   expect(await screen.findByText('일정을 취소했어요.')).toBeVisible();
   expect(await panel.findByText('1개 일정')).toBeVisible();
   expect(panel.queryByText(task.title)).toBeNull();
+});
+
+it('취소_응답을_기다리는_중_종료_시각이_지나도_두_목록을_갱신한다', async () => {
+  vi.setSystemTime(new Date('2026-10-26T19:59:30+09:00'));
+  const fixture = createTaskFixture([task], { 1: [fixtureRecommendation(1, 'SYNCED')] });
+  const original = fixture.transport.getMockImplementation()!;
+  let finishCancel!: (response: Response) => void;
+  const canceled = new Promise<Response>(resolve => { finishCancel = resolve; });
+  fixture.transport.mockImplementation((path, options) =>
+    path === '/tasks/1/cancel' ? canceled : original(path, options));
+  mount(fixture);
+  const management = within(await screen.findByRole('region', { name: '확정된 일정' }));
+  await userEvent.click(await management.findByRole('button', { name: '일정 취소' }));
+  await userEvent.click(management.getByRole('button', { name: '취소 확정' }));
+  expect(management.getByText('취소 결과를 확인 중이에요.')).toBeVisible();
+
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(management.getByText('취소 결과를 확인 중이에요.')).toBeVisible();
+  fixture.setTasks([]);
+  finishCancel(new Response(null, { status: 204 }));
+  expect(await management.findByText('일정을 취소했어요.')).toBeVisible();
+  expect(await management.findByText('아직 확정된 일정이 없어요')).toBeVisible();
+  expect((await schedule()).queryByRole('link', { name: /알고리즘 스터디/ })).not.toBeInTheDocument();
 });

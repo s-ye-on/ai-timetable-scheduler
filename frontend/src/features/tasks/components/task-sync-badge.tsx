@@ -48,6 +48,7 @@ export function TaskSyncQuery({ api, task, onCanceled, onRescheduled, onRefresh 
   }
 
   return <><TaskSyncBadge task={task} history={history.data} loading={history.loading} error={history.error} />
+  <div className="confirmed-actions">
     {history.error && <button type="button" className="link-btn" onClick={history.refresh}>Calendar 상태 다시 확인</button>}
     {onRescheduled && onRefresh && current && !busy && !confirming
       && <TaskRescheduleAction task={task} sync={current} api={api} onChanged={onRescheduled} onRefresh={onRefresh} />}
@@ -62,7 +63,8 @@ export function TaskSyncQuery({ api, task, onCanceled, onRescheduled, onRefresh 
           <button type="button" className="link-btn" onClick={() => setConfirming(false)}>일정 유지</button>
         </div>
         : <button type="button" className="link-btn" onClick={() => setConfirming(true)}>일정 취소</button>)}
-    </>}</>;
+    </>}
+  </div></>;
 }
 export function TaskSyncBadge({ task, history, loading = false, error }: {
   task: TaskRead; history: RecommendationRead[] | null; loading?: boolean; error?: unknown;

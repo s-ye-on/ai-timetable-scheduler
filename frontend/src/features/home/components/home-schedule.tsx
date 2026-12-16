@@ -15,7 +15,7 @@ type ShowClass = (id: number) => void;
 interface HomeScheduleProps {
   today: string;
   slots: ReturnType<typeof useRemoteRead<TimetableSlot[]>>;
-  scheduled: ReturnType<typeof useRemoteRead<TaskRead[]>>;
+  scheduled: Pick<ReturnType<typeof useRemoteRead<TaskRead[]>>, 'data' | 'loading' | 'error' | 'refresh'>;
   onClass: ShowClass;
   weekly: boolean;
   onWeekly: (weekly: boolean) => void;

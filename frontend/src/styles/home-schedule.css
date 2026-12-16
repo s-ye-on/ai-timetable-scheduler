@@ -18,7 +18,6 @@
 .home-calendar-status .od-field{gap:0}
 .home-calendar-status .small,.home-calendar-status>p{font-size:12px;color:var(--muted)}
 .home-calendar-status>p{margin-top:8px;word-break:keep-all}
-.home-page .preference-note{margin-top:0}
 .home-schedule{--axis:0px;--hour:32px;grid-area:1/2/3/3;display:flex;flex-direction:column;min-width:0;align-self:stretch;padding:18px 20px 16px;container-type:inline-size}
 .show-week .home-schedule{--axis:26px}
 .home-schedule button{background:none;border:0;padding:0}
@@ -110,4 +109,67 @@
   .home-planning .duration-options{display:grid;grid-template-columns:1fr 1fr}
   .home-schedule{padding:10px}
   .schedule-nav button:nth-child(2){padding-inline:6px}
+}
+
+.home-management{display:grid;gap:16px;margin-top:24px}
+.confirmed-schedules{padding:0 24px;min-width:0;container-type:inline-size}
+.confirmed-header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:60px;border-bottom:1px solid var(--line)}
+.confirmed-header h2{font-size:18px}
+.confirmed-header .confirmed-refresh{margin-left:auto;color:var(--muted);min-height:44px;font-size:13px}
+.confirmed-header .od-icon,.confirmed-past .od-icon,.home-preference .od-icon{--od-icon-size:16px}
+.confirmed-row{
+  display:grid;align-items:center;align-content:center;gap:4px 16px;min-height:78px;padding:12px 0;
+  grid-template-columns:58px minmax(0,1fr) minmax(144px,19%) minmax(176px,29%);
+  grid-template-areas:"date name time actions" "date sync time actions";
+}
+.confirmed-row+.confirmed-row,.confirmed-past,.confirmed-past ul{border-top:1px solid var(--line)}
+.confirmed-date{
+  grid-area:date;display:grid;place-content:center;justify-items:center;min-height:48px;padding:4px;border-radius:10px;
+  background:var(--bg);color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;
+}
+.confirmed-date small{font-size:11px;font-weight:550;color:var(--muted)}
+.confirmed-date[aria-current=date]{background:var(--blue);color:var(--blue-ink)}
+.confirmed-date[aria-current=date] small{color:inherit}
+.confirmed-name{grid-area:name;justify-self:start;color:var(--text);font-size:16px;font-weight:680;overflow-wrap:anywhere}
+.confirmed-name:hover{text-decoration:underline}
+.confirmed-row>.badge{grid-area:sync;justify-self:start;max-width:100%;white-space:normal;font-size:11px}
+.confirmed-time{grid-area:time;display:grid;gap:3px;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.confirmed-time small{font-size:12px;color:var(--muted)}
+.confirmed-actions{grid-area:actions;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0}
+.confirmed-actions>p,.confirmed-actions>[role=group]{font-size:13px;overflow-wrap:anywhere}
+.confirmed-actions>[role=group]{text-align:right}
+.confirmed-actions>.link-btn,.confirmed-actions>[role=group] .link-btn{
+  min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);
+  font-size:13px;white-space:normal;
+}
+.confirmed-actions>.reschedule-action{background:var(--blue);border-color:transparent;color:var(--blue-ink)}
+.confirmed-actions>.link-btn:hover,.confirmed-actions>[role=group] .link-btn:hover{border-color:var(--primary)}
+.confirmed-actions>[role=group] .link-btn:first-of-type{margin:6px 6px 0 0;background:var(--danger-bg);color:var(--danger)}
+.confirmed-past summary{
+  display:flex;justify-content:center;align-items:center;gap:6px;min-height:44px;
+  font-size:13px;color:var(--muted);list-style:none;cursor:pointer;
+}
+.confirmed-past summary::-webkit-details-marker{display:none}
+.confirmed-past summary>.od-icon:last-child{transform:rotate(90deg)}
+.confirmed-past[open] summary>.od-icon:last-child{transform:rotate(-90deg)}
+.confirmed-empty,.confirmed-notice{padding:12px 0;font-size:14px;color:var(--muted)}
+.confirmed-notice{color:var(--success)}
+.confirmed-schedules>.notice{margin:12px 0}
+.home-preference{padding:8px 24px}
+.home-preference>div:not(.notice){display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:13px;color:var(--muted)}
+.home-preference .link-btn{margin-left:auto;min-height:44px;font-size:13px}
+
+@container (max-width:680px){
+  .confirmed-row{
+    grid-template-columns:52px minmax(0,1fr);
+    grid-template-areas:"date name" "date time" ". sync" ". actions";
+    align-items:start;gap:5px 12px;
+  }
+  .confirmed-time{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+  .confirmed-actions{justify-content:flex-start}
+  .confirmed-actions>[role=group]{text-align:left}
+}
+@media(max-width:767px){
+  .confirmed-schedules,.home-preference{padding-inline:16px}
+  .home-preference .link-btn{margin-left:0}
 }

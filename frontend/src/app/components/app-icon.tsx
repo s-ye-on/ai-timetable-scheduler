@@ -6,6 +6,8 @@ const paths = {
   settings: 'M4 7h16M4 17h16M8 4v6m8 4v6',
   arrow: 'm9 5 7 7-7 7',
   close: 'm6 6 12 12M6 18 18 6',
+  refresh: 'M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5',
+  history: 'M3 12a9 9 0 1 1 2 6m-2-1v-5h5m4-5v5l3 2',
   logout: 'M9 4H4v16h5m6-12 4 4-4 4m-7-4h11',
 } as const;
 

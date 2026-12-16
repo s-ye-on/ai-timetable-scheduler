@@ -8,10 +8,12 @@ import { createSettingsFixture, fixtureJson } from '@/test/settings-api-fixture'
 import { createTaskFixture, fixtureTask, fixtureRecommendation } from '@/test/task-api-fixture';
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-24T10:00:00+09:00'));
   localStorage.clear(); localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, 'fixture-access');
   window.history.replaceState(null, '', '/#home'); vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 function mount(path: string, fixture = createTaskFixture()) {
   window.history.replaceState(null, '', path);
   return { ...fixture, ...render(<AppRoutes client={new AuthClient(localStorage, fixture.transport)} />) };
@@ -99,7 +101,7 @@ it('내부_일정_확정과_현재_시각에_일치하는_Calendar_동기화_결
   expect(await screen.findByText('Google Calendar 동기화 완료')).toBeVisible();
   expect(await screen.findByText('Calendar 동기화 실패 · 재시도 가능')).toBeVisible();
   expect(await screen.findByText('Calendar 동기화 확인 필요')).toBeVisible();
-  expect(screen.getAllByText('일정 확정됨')).toHaveLength(3);
+  expect(within(screen.getByRole('list', { name: '다가오는 일정' })).getAllByRole('listitem')).toHaveLength(3);
 });
 
 it('저장한_할_일에는_UNSCHEDULED만_표시하고_닫거나_다시_열_수_있다', async () => {
@@ -238,7 +240,8 @@ it('조회_실패와_실제_빈_목록을_구분하고_서로_다른_홈_영역�
   mount('/#home', fixture);
   expect(await screen.findByRole('alert')).toHaveTextContent('확정된 일정을 불러오지 못했어요');
   expect(screen.queryByText('아직 확정된 일정이 없어요')).not.toBeInTheDocument();
-  expect(await screen.findByRole('heading', { name: '아직 등록된 수업이 없어요' })).toBeVisible();
+  expect(await screen.findByRole('region', { name: '나의 일정' })).toBeVisible();
+  expect(screen.queryByText('수업 조회 실패')).not.toBeInTheDocument();
   expect(await screen.findByText(/내 선호 · 상관없음/)).toBeVisible();
   fail = false; await userEvent.click(screen.getByRole('button', { name: '다시 조회하기' }));
   expect(await screen.findByText('아직 확정된 일정이 없어요')).toBeVisible();

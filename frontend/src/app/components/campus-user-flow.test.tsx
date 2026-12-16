@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppRoutes } from '@/app/components/app-routes';
 import { navigateApp } from '@/app/app-routing';
 import { AuthClient } from '@/features/auth/api/auth-client';
@@ -8,9 +8,12 @@ import { createTaskFixture, fixtureTask, fixtureRecommendation } from '@/test/ta
 import { fixtureJson } from '@/test/settings-api-fixture';
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-24T10:00:00+09:00'));
   localStorage.clear(); window.history.replaceState(null, '', '/signup');
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
+afterEach(() => vi.useRealTimers());
 
 it('신규_가입부터_선택형_온보딩_미연동_추천_최종등록_홈_복원_로그아웃까지_이어진다', async () => {
   const f = createTaskFixture(); const original = f.transport.getMockImplementation()!;
@@ -55,7 +58,8 @@ it('신규_가입부터_선택형_온보딩_미연동_추천_최종등록_홈_�
   await user.click(screen.getByRole('button', { name: 'Google Calendar에 등록' }));
   const success = await screen.findByRole('region', { name: '일정 등록 완료' });
   await user.click(within(success).getByRole('link', { name: '홈으로 돌아가기' }));
-  await user.click(await screen.findByRole('link', { name: /할 일 1/ }));
+  const confirmed = within(await screen.findByRole('region', { name: '확정된 일정' }));
+  await user.click(await confirmed.findByRole('link', { name: '할 일 1' }));
   await screen.findByRole('region', { name: '일정 등록 완료' });
   const writes = () => f.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
   expect(writes().map(([path]) => path)).toEqual(['/api/auth/register', '/tasks/natural-language', '/tasks/1/recommendations', '/recommendations/10/select']);
