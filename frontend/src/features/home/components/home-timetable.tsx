@@ -3,25 +3,23 @@ import { TimetableApi, displayTime } from '@/features/timetable/api/timetable.ap
 import { TimetableWeek } from '@/features/timetable/components/timetable-week';
 import { TimetableDialog } from '@/features/timetable/components/timetable-dialog';
 import { DAY_LABELS, TIMETABLE_DAYS } from '@/features/timetable/timetable.types';
-import type { TimetableDay } from '@/features/timetable/timetable.types';
+import type { TimetableDay, TimetableSlot } from '@/features/timetable/timetable.types';
 import { navigateApp } from '@/app/app-routing';
 import { useRemoteRead } from '@/shared/hooks/use-remote-read';
 import { RemoteReadNotice } from '@/shared/components/remote-read-notice';
 
-export function HomeTimetable({ api, now }: { api: TimetableApi; now: Date }) {
-  const request = useCallback(() => api.list(), [api]);
-  const query = useRemoteRead(request);
+export function HomeTimetable({ query, now, onClass }: {
+  query: ReturnType<typeof useRemoteRead<TimetableSlot[]>>; now: Date; onClass: (id: number) => void;
+}) {
   const [selectedDay, setSelectedDay] = useState<TimetableDay | null>(null);
-  const [detailId, setDetailId] = useState<number | null>(null);
   const today = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'long' }).format(now).toUpperCase() as TimetableDay;
   return <section className="timetable-workspace home-timetable" aria-label="홈 수업 시간표">
     <RemoteReadNotice {...query} label="수업을" onRetry={query.refresh} />
     {query.data && <TimetableWeek slots={query.data} day={selectedDay || today} onDay={setSelectedDay} referenceNow={now} readOnly disabled={false}
-      onAdd={() => navigateApp('/#timetable')} onDetail={(slot) => setDetailId(slot.id)} onEdit={() => {}} onDelete={() => {}} />}
-    {detailId !== null && <HomeClassDetail key={detailId} api={api} id={detailId} onClose={() => setDetailId(null)} />}
+      onAdd={() => navigateApp('/#timetable')} onDetail={(slot) => onClass(slot.id)} onEdit={() => {}} onDelete={() => {}} />}
   </section>;
 }
-function HomeClassDetail({ api, id, onClose }: { api: TimetableApi; id: number; onClose: () => void }) {
+export function HomeClassDetail({ api, id, onClose }: { api: TimetableApi; id: number; onClose: () => void }) {
   const request = useCallback(() => api.read(id), [api, id]); const detail = useRemoteRead(request);
   const slot = detail.data;
   return <TimetableDialog title={slot?.subjectName || '수업 상세'} busy={false} onClose={onClose} fallbackFocus={() => document.getElementById('main')?.focus()}>

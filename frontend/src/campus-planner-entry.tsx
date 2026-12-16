@@ -7,6 +7,7 @@ import '@/styles/app-layout.css';
 import '@/styles/timetable-layout.css';
 import '@/styles/onboarding-layout.css';
 import '@/styles/planner-layout.css';
+import '@/styles/home-schedule.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode><AppRoutes /></StrictMode>,

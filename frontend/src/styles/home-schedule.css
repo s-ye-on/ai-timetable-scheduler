@@ -1,0 +1,113 @@
+/* 홈의 입력 폼과 일별·주간 일정을 나란히 표시한다. */
+.home-planning{display:grid;grid-template-columns:minmax(0,56fr) minmax(350px,44fr);grid-template-rows:min-content 1fr;gap:16px 24px;align-items:start}
+.home-planning.show-week{grid-template-columns:minmax(330px,41fr) minmax(0,59fr)}
+.home-planning .hero{min-width:0;background:linear-gradient(140deg,#eff3ff,#f5f8ff);border-radius:var(--radius);gap:14px;padding:24px}
+.home-planning .composer{min-width:0;background:transparent;border:0;padding:0;box-shadow:none}
+.home-planning .composer label{color:var(--text);font-size:19px;font-weight:700;letter-spacing:-.04em;margin-bottom:16px}
+.home-planning .composer label .od-icon{--od-icon-size:23px;stroke-width:2}
+.home-planning .composer textarea{padding:14px 16px;border:1px solid #cbd7fa;border-radius:12px;min-height:120px;font-size:16px}
+.home-planning .composer textarea[aria-invalid=true]{border-color:var(--danger)}
+.home-planning .composer-duration{margin-top:20px}
+.home-planning .composer p.duration-help{max-width:none;word-break:keep-all}
+.home-planning .composer-footer{flex-direction:column;align-items:stretch;gap:12px;border:0;padding-top:0;margin-top:16px}
+.home-planning .composer-footer .btn{min-height:48px;font-size:15px}
+.home-planning .hero-bottom{justify-content:center;gap:6px}
+.home-calendar-status{min-width:0;padding:16px 20px}
+.home-calendar-status .connection-heading{margin:0;flex-wrap:wrap}
+.home-calendar-status .connection-heading .btn{margin-left:auto;font-size:12px;min-height:36px;padding:6px 12px;white-space:normal}
+.home-calendar-status .od-field{gap:0}
+.home-calendar-status .small,.home-calendar-status>p{font-size:12px;color:var(--muted)}
+.home-calendar-status>p{margin-top:8px;word-break:keep-all}
+.home-page .preference-note{margin-top:0}
+.home-schedule{--axis:0px;--hour:32px;grid-area:1/2/3/3;display:flex;flex-direction:column;min-width:0;align-self:stretch;padding:18px 20px 16px;container-type:inline-size}
+.show-week .home-schedule{--axis:26px}
+.home-schedule button{background:none;border:0;padding:0}
+.home-schedule .od-icon{--od-icon-size:16px}
+.schedule-toolbar,.schedule-view,.schedule-nav,.schedule-heading,.schedule-note{display:flex;align-items:center}
+.schedule-toolbar{gap:10px;flex-wrap:wrap}
+.schedule-toolbar h2{font-size:18px;white-space:nowrap}
+.home-schedule .schedule-view{gap:5px;background:#eef2ff;border-radius:9px;color:var(--primary-hover);padding:6px 10px;font-size:13px;font-weight:600;min-height:34px}
+.schedule-nav{margin-left:auto;gap:2px}
+.schedule-nav button{display:grid;place-items:center;min-width:34px;min-height:36px;border-radius:9px;font-size:13px;color:var(--muted)}
+.schedule-nav .od-icon{--od-icon-size:19px}
+.schedule-nav button:nth-child(2){color:var(--text);font-weight:600;border:1px solid var(--line);padding:0 10px;min-height:32px;border-radius:18px}
+.schedule-dates,.schedule-grid{display:grid;grid-template-columns:var(--axis) repeat(7,minmax(0,1fr))}
+.schedule-dates{margin:14px 0 0;border-bottom:1px solid var(--line);padding:0 0 8px}
+.schedule-dates button{display:grid;justify-items:center;gap:4px;border-radius:10px;color:var(--muted);font-size:12px;font-weight:500;padding:3px 0}
+.schedule-dates button:first-child{grid-column:2}
+.schedule-dates button:nth-child(6){color:var(--primary-hover)}
+.schedule-dates button:last-child{color:var(--danger)}
+.schedule-dates span{display:grid;place-items:center;font-variant-numeric:tabular-nums;font-size:15px;font-weight:650;width:33px;height:33px;border-radius:50%;color:var(--text)}
+.schedule-dates [aria-current] span{box-shadow:inset 0 0 0 1px var(--primary);color:var(--primary)}
+.schedule-dates [aria-pressed=true] span{background:var(--primary);color:white}
+.schedule-dates i{width:5px;height:5px;border-radius:50%}
+.schedule-dates .has-items{background:var(--primary)}
+.schedule-heading{justify-content:space-between;gap:6px;flex-wrap:wrap;margin:16px 0 8px;font-size:14px}
+.schedule-heading span{font-size:12px;color:var(--muted)}
+.home-schedule>p{font-size:13px;color:var(--muted);margin:8px 0}
+.home-schedule>p button{color:var(--primary-hover);text-decoration:underline;margin-left:6px}
+.schedule-list{max-height:350px;overflow:auto;padding:3px}
+.schedule-list li+li{border-top:1px solid var(--line)}
+.home-schedule .schedule-row{display:grid;grid-template-columns:auto 4px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 6px;min-height:66px;width:100%;border-radius:10px;text-align:left;color:var(--text);font-size:15px;letter-spacing:-.025em;outline-offset:0}
+.schedule-times{display:grid;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.schedule-times small{font-size:12px;font-weight:450;color:var(--muted)}
+.schedule-row strong{overflow-wrap:anywhere}
+.schedule-row i{height:40px;border-radius:4px;box-shadow:inset 0 0 0 3px color-mix(in srgb,currentColor 40%,transparent)}
+.schedule-kind{font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px}
+.home-schedule .color-confirmed{color:var(--primary-hover);background:#e9efff}
+.schedule-row i.color-confirmed{background:var(--primary);box-shadow:none}
+.schedule-empty{margin:auto;display:grid;gap:12px;justify-items:center;color:var(--muted);font-size:14px;padding:32px 0}
+.schedule-empty .od-icon{--od-icon-size:30px;color:var(--primary)}
+.schedule-note{gap:6px;justify-content:center;font-size:12px;color:var(--muted);margin-top:auto;padding-top:16px}
+.schedule-grid{margin-top:4px;border-block:1px solid var(--line)}
+.schedule-hours span{display:block;height:var(--hour);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.schedule-column{position:relative;min-width:0;border-left:1px solid var(--line);background:linear-gradient(transparent calc(100% - 1px),var(--line) 0) 0 0 / 100% var(--hour)}
+.schedule-column[data-selected=true]{background-color:var(--bg)}
+.home-schedule .schedule-block{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px solid white;border-radius:7px;padding:0 3px;overflow:hidden;font-size:12px;letter-spacing:-.025em;text-align:center;line-height:1.3}
+.schedule-block strong{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-all}
+.schedule-block small{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+.schedule-block small{font-size:10px}
+.schedule-block.color-confirmed{background:var(--primary-hover);color:white}
+.schedule-block:focus-visible{z-index:1;outline-offset:0}
+@media(hover:hover){
+  .home-schedule .schedule-row:hover,.schedule-nav button:hover,.schedule-dates button:hover{background:var(--bg)}
+  .home-schedule .schedule-view:hover{background:var(--blue)}
+  .schedule-block:hover{box-shadow:inset 0 0 0 1px currentColor}
+}
+@container (max-width:350px){
+  .schedule-toolbar{gap:6px}
+  .schedule-toolbar h2{font-size:16px}
+  .home-schedule .schedule-view{padding:5px 8px;font-size:12px}
+  .schedule-nav{gap:0}
+  .schedule-nav button{min-width:30px}
+  .home-schedule .schedule-row{gap:8px;padding-inline:2px;font-size:14px}
+  .schedule-dates span{width:28px;height:28px;font-size:14px}
+  .home-schedule .schedule-block{font-size:11px;padding:0 1px}
+  .schedule-block small{display:none}
+}
+@media(max-width:1200px){
+  .home-planning{gap:16px}
+  .home-planning .hero{padding:20px}
+  .home-planning .composer label{font-size:17px}
+  .home-planning .duration-options{gap:6px}
+  .home-planning .duration-options button{padding-inline:10px}
+  .home-schedule{padding:16px}
+}
+@media(max-width:839px){
+  .home-planning,.home-planning.show-week{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+  .home-page .page-heading p{max-width:none;text-wrap:pretty}
+  .home-calendar-status{padding:14px}
+  .home-planning .hero{padding:18px 16px}
+  .home-planning .composer textarea{min-height:98px}
+  .home-planning .composer-duration{margin-top:14px}
+  .home-planning .composer-footer{margin-top:12px}
+  .home-planning .composer-footer .small{font-size:12px;word-break:keep-all}
+  .home-planning .hero-bottom{font-size:12px}
+  .show-week .home-schedule{--axis:19px}
+  .home-schedule{grid-area:auto;padding:14px}
+}
+@media(max-width:359px){
+  .home-planning .duration-options{display:grid;grid-template-columns:1fr 1fr}
+  .home-schedule{padding:10px}
+  .schedule-nav button:nth-child(2){padding-inline:6px}
+}

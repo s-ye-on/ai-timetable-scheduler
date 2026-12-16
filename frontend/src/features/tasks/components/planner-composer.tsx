@@ -11,7 +11,9 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTE_OPTIONS = [0, 30];
 type DurationChoice = (typeof DURATION_OPTIONS)[number];
 
-export function PlannerComposer({ client, onTaskCreated }: { client: TaskReadClient; onTaskCreated: (taskId: number) => void }) {
+export function PlannerComposer({ client, onTaskCreated, compact = false }: {
+  client: TaskReadClient; onTaskCreated: (taskId: number) => void; compact?: boolean;
+}) {
   const api = useMemo(() => new TaskPlanningApi(client), [client]);
   const [message, setMessage] = useState(''); const [validation, setValidation] = useState('');
   const [durationChoice, setDurationChoice] = useState<DurationChoice | null>(null);
@@ -39,9 +41,10 @@ export function PlannerComposer({ client, onTaskCreated }: { client: TaskReadCli
     }
     void action.run(() => api.analyze(message, minutes ?? undefined), (task) => onTaskCreated(task.id));
   }
-  return <section className="hero" aria-labelledby="composer-title"><div className="hero-title-row"><div><div className="section-kicker">A LITTLE PLAN, A BETTER DAY</div>
+  return <section className="hero" aria-labelledby={compact ? undefined : 'composer-title'} aria-label={compact ? '새 일정 추천' : undefined}>
+    {!compact && <div className="hero-title-row"><div><div className="section-kicker">A LITTLE PLAN, A BETTER DAY</div>
     <h2 id="composer-title">하고 싶은 일을,<br /><em>딱 맞는 일정</em>으로.</h2><p>편하게 말해 주세요. 내 수업과 선호에 맞춰 시간을 찾아볼게요.</p></div>
-    <div className="hero-symbol" aria-hidden="true"><i /><i><TimetableIcon name="check" /></i><i /></div></div>
+    <div className="hero-symbol" aria-hidden="true"><i /><i><TimetableIcon name="check" /></i><i /></div></div>}
     <form className="composer" onSubmit={analyze} aria-busy={action.pending}><label htmlFor="natural-message"><AppIcon name="planner" />어떤 일정을 계획하고 있나요?</label>
       <textarea id="natural-message" rows={2} value={message} onChange={(event) => change(event.target.value)} placeholder="목요일 저녁 7시에 알고리즘 공부를 2시간 하고 싶어." aria-invalid={!!validation} aria-describedby="analysis-help analysis-validation" />
       <fieldset className="composer-duration" aria-describedby="duration-help">
