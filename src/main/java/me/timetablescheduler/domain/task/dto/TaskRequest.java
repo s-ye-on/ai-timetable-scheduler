@@ -5,18 +5,21 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Set;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.type.TaskCategory;
 import me.timetablescheduler.domain.task.type.TaskPriority;
 
 public sealed interface TaskRequest
 	permits TaskRequest.NaturalLanguage,
+	TaskRequest.NaturalLanguageSubmit,
 	TaskRequest.Update {
 
 	record NaturalLanguage(
@@ -34,6 +37,26 @@ public sealed interface TaskRequest
 
 		public Integer selectedMinutes() {
 			return durationOverrideMinutes == null ? null : durationOverrideMinutes.intValueExact();
+		}
+	}
+
+	record NaturalLanguageSubmit(
+		@NotBlank
+		@Size(max = 500, message = "자연어 입력은 500자를 넘어갈 수 없습니다.")
+		String message,
+		@Digits(integer = 10, fraction = 0)
+		@Max(Integer.MAX_VALUE)
+		@Min(1)
+		BigDecimal durationOverrideMinutes,
+		@Pattern(regexp = "CREATE")
+		String requestedOperation
+	) implements TaskRequest {
+		public Integer selectedMinutes() {
+			return durationOverrideMinutes == null ? null : durationOverrideMinutes.intValueExact();
+		}
+
+		public ScheduleIntent requestedIntent() {
+			return requestedOperation == null ? null : ScheduleIntent.CREATE;
 		}
 	}
 

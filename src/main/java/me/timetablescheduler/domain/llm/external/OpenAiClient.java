@@ -9,6 +9,8 @@ import java.util.Map;
 
 import me.timetablescheduler.domain.llm.config.OpenAiProperties;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.dto.ScopedExclusion;
 import me.timetablescheduler.global.exception.ExceptionCode;
 import me.timetablescheduler.global.exception.LlmException;
@@ -92,6 +94,38 @@ public class OpenAiClient {
 		}
 	}
 
+	/** 새 일정 생성과 기존 일정 변경·미지원 요청을 단일 모델 호출로 분류한다. */
+	public ScheduleIntentResponse parseScheduleIntent(
+		String message,
+		LocalDate requestDate,
+		ScheduleIntent requestedOperation
+	) {
+		String responseBody;
+		try {
+			responseBody = restClient.post()
+				.uri(RESPONSES_PATH)
+				.body(createScheduleIntentRequestBody(message, requestDate, requestedOperation))
+				.retrieve()
+				.body(String.class);
+		} catch (LlmException exception) {
+			throw exception;
+		} catch (RestClientException exception) {
+			throw new LlmException(ExceptionCode.OPENAI_API_FAILED);
+		} catch (Exception exception) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+
+		try {
+			JsonNode parsed = objectMapper.readTree(extractOutputText(responseBody));
+			validateScheduleIntentResponse(parsed);
+			return objectMapper.treeToValue(parsed, ScheduleIntentResponse.class);
+		} catch (LlmException exception) {
+			throw exception;
+		} catch (Exception exception) {
+			throw new InvalidModelResponse();
+		}
+	}
+
 	/** 응답 수신 이후의 오류를 구분하되, 외부 API 오류 계약은 유지한다. */
 	public static final class InvalidModelResponse extends LlmException {
 		private InvalidModelResponse() {
@@ -108,6 +142,40 @@ public class OpenAiClient {
 				throw new InvalidModelResponse();
 			}
 		}
+	}
+
+	private void validateScheduleIntentResponse(JsonNode response) {
+		if (!response.isObject() || response.size() != 2
+			|| !response.has("intent") || !response.has("createTask")
+			|| !response.path("intent").isString()) {
+			throw new InvalidModelResponse();
+		}
+
+		ScheduleIntent intent;
+		try {
+			intent = ScheduleIntent.valueOf(response.path("intent").asString());
+		} catch (IllegalArgumentException exception) {
+			throw new InvalidModelResponse();
+		}
+
+		JsonNode createTask = response.path("createTask");
+		if (intent != ScheduleIntent.CREATE) {
+			if (!createTask.isNull()) throw new InvalidModelResponse();
+			return;
+		}
+		validateParsedTaskObject(createTask);
+	}
+
+	@SuppressWarnings("unchecked")
+	private void validateParsedTaskObject(JsonNode parsed) {
+		Map<String, Object> schema = createParsedTaskResponseSchema();
+		Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+		if (!parsed.isObject() || parsed.size() != properties.size()
+			|| properties.keySet().stream().anyMatch(field -> !parsed.has(field))) {
+			throw new InvalidModelResponse();
+		}
+		validateExcludedDays(parsed.path("excludedDaysOfWeek"));
+		validateScopedExclusions(parsed.path("scopedExclusions"));
 	}
 
 	private void validateScopedExclusions(JsonNode exclusions) {
@@ -132,7 +200,42 @@ public class OpenAiClient {
 		);
 	}
 
+	private Map<String, Object> createScheduleIntentRequestBody(
+		String message,
+		LocalDate requestDate,
+		ScheduleIntent requestedOperation
+	) {
+		return Map.of(
+			"model", properties.model(),
+			"instructions", createScheduleIntentInstructions(requestDate, requestedOperation),
+			"input", message,
+			"store", false,
+			"text", Map.of("format", createScheduleIntentResponseFormat())
+		);
+	}
+
+	private String createScheduleIntentInstructions(LocalDate requestDate, ScheduleIntent requestedOperation) {
+		String requestedHint = requestedOperation == null ? "없음" : requestedOperation.name();
+		return createInstructions(requestDate, 18, 18) + """
+
+			이번 호출의 최상위 JSON 계약은 위의 기존 단일 Task 형식을 대체합니다. 최상위에는 intent와 createTask만 넣으세요.
+			- CREATE: 새 할 일을 추가하거나 새 일정 추천을 요청합니다. createTask에는 위의 18개 필드를 모두 넣습니다.
+			- RESCHEDULE: 이미 확정한 일정의 날짜·시각을 바꾸거나 옮기려는 요청입니다. createTask는 null입니다.
+			- CLARIFY: 새 일정 생성인지 기존 일정 변경인지 문장만으로 안전하게 구분할 수 없습니다. createTask는 null입니다.
+			- UNSUPPORTED: 취소·삭제·조회·여러 작업을 한 번에 요청하는 등 이번 생성/변경 안내 범위 밖의 요청입니다. createTask는 null입니다.
+			- 반복·필수 조건 누락·조건 모순처럼 새 일정 생성 안에서 기존 검증이 필요한 문제는 CREATE로 분류하고, createTask의 clarificationReason과 조건 필드에 그대로 표현하세요.
+			- 클라이언트 힌트는 %s 입니다. 이 힌트는 이전 CLARIFY 뒤 사용자가 새 일정 생성을 선택했다는 보조 정보입니다. 원문이 명시적으로 RESCHEDULE 또는 UNSUPPORTED이면 힌트로 바꾸지 마세요.
+			- 새 일정 생성인지 기존 일정 변경인지 문장만으로 모호하면 힌트가 없을 때는 CLARIFY, 힌트가 CREATE일 때는 CREATE로 분류하세요. CREATE로 분류해도 필수 조건 누락·모순·미지원 조건은 createTask의 기존 검증 경로에 남겨야 합니다.
+			- 원문에 없는 일정 식별자, 날짜·시각, 활동, 조건을 생성하지 마세요. 두 의도가 함께 있거나 서로 모순되면 CREATE로 추측하지 말고 CLARIFY 또는 UNSUPPORTED를 선택하세요.
+			- "내일 영어 공부 두 시간"은 CREATE, "독서 모임 저녁 8시로 해줘"는 힌트가 없으면 CLARIFY·CREATE 힌트면 CREATE, "내일 독서 모임 저녁 8시로 바꿔줘"는 RESCHEDULE입니다.
+			""".formatted(requestedHint);
+	}
+
 	private String createInstructions(LocalDate requestDate) {
+		return createInstructions(requestDate, 17, 16);
+	}
+
+	private String createInstructions(LocalDate requestDate, int categoryExampleFieldCount, int exampleFieldCount) {
 		LocalDate saturday = ScopedExclusion.saturdayOfWeekAfterNext(requestDate);
 		return """
 			당신은 한국어 자연어 일정 요청을 구조화된 JSON으로 변환하는 파서입니다.
@@ -211,7 +314,7 @@ public class OpenAiClient {
 			- priority: LOW, NORMAL, HIGH 중 하나입니다. 불명확하면 null입니다.
 			- description: 사용자의 원문 메시지를 그대로 넣으세요.
 
-			분류 대조 예시: 아래 화살표는 category 판단만 설명합니다. 실제 응답은 17필드 JSON 객체 하나이며 날짜·시간·소요 시간 등 원문의 조건을 별도로 보존하세요.
+			분류 대조 예시: 아래 화살표는 category 판단만 설명합니다. 실제 응답은 %5$d필드 JSON 객체 하나이며 날짜·시간·소요 시간 등 원문의 조건을 별도로 보존하세요.
 			<category_examples>
 			- "주말에 혼자 영화 한 편 보기" → PERSONAL
 			- "영화 수업 내용을 복습하려고 장면 분석하기" → STUDY
@@ -225,7 +328,7 @@ public class OpenAiClient {
 			</category_examples>
 
 			대조 예시: 같은 활동에서도 날짜 필수·시간 필수는 독립적입니다.
-			아래 input/output은 설명용입니다. 실제 응답은 해당 output과 같은 16필드 객체 하나만 반환하고, 예시의 날짜나 활동을 현재 요청에 복사하지 마세요.
+			아래 input/output은 설명용입니다. 실제 응답은 해당 output과 같은 %6$d필드 객체 하나만 반환하고, 예시의 날짜나 활동을 현재 요청에 복사하지 마세요.
 			<contrast_examples>
 			[
 			  {
@@ -291,7 +394,7 @@ public class OpenAiClient {
 			  }
 			]
 			</contrast_examples>
-			기간·필수 범위 대조 예시도 같은 16필드 계약을 따릅니다. 예시 자체의 날짜를 현재 요청에 복사하지 마세요.
+			기간·필수 범위 대조 예시도 같은 %6$d필드 계약을 따릅니다. 예시 자체의 날짜를 현재 요청에 복사하지 마세요.
 			<constraint_examples>
 			[
 			  {
@@ -507,7 +610,7 @@ public class OpenAiClient {
 			  }
 			]
 			</relative_start_examples>
-			""".formatted(requestDate, saturday, saturday.plusDays(1), requestDate.plusDays(2));
+			""".formatted(requestDate, saturday, saturday.plusDays(1), requestDate.plusDays(2), categoryExampleFieldCount, exampleFieldCount);
 	}
 
 	private Map<String, Object> createResponseFormat() {
@@ -516,6 +619,29 @@ public class OpenAiClient {
 			"name", "parsed_task_response",
 			"strict", true,
 			"schema", createParsedTaskResponseSchema()
+		);
+	}
+
+	private Map<String, Object> createScheduleIntentResponseFormat() {
+		return Map.of(
+			"type", "json_schema",
+			"name", "schedule_intent_response",
+			"strict", true,
+			"schema", createScheduleIntentResponseSchema()
+		);
+	}
+
+	private Map<String, Object> createScheduleIntentResponseSchema() {
+		Map<String, Object> nullableTask = new LinkedHashMap<>(createParsedTaskResponseSchema());
+		nullableTask.put("type", List.of("object", "null"));
+		return Map.of(
+			"type", "object",
+			"additionalProperties", false,
+			"required", List.of("intent", "createTask"),
+			"properties", Map.of(
+				"intent", Map.of("type", "string", "enum", List.of("CREATE", "RESCHEDULE", "CLARIFY", "UNSUPPORTED")),
+				"createTask", nullableTask
+			)
 		);
 	}
 

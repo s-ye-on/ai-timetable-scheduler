@@ -30,6 +30,8 @@ import me.timetablescheduler.domain.calendar.CalendarService;
 import me.timetablescheduler.domain.recommendation.policy.BusyBlock;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.service.LlmParsingService;
 import me.timetablescheduler.domain.preference.Preference;
 import me.timetablescheduler.domain.preference.PreferenceRepository;
@@ -135,11 +137,11 @@ class RecommendationIntentIntegrationTest {
 
 	@Test
 	void 자연어의_정규_간격_밖_정확_시각을_저장하고_자동_확정_없이_추천한다() {
-		when(llmParsingService.parseTask(any())).thenReturn(new ParsedTaskResponse(
+		when(llmParsingService.parseScheduleIntent(any(), org.mockito.ArgumentMatchers.isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
 			"알고리즘 공부", TaskCategory.STUDY, 120, null, DayOfWeek.THURSDAY, null,
 			PreferredTimeRange.EVENING, null, TaskPriority.NORMAL,
 			"목요일 저녁 7시 10분에 알고리즘 공부 2시간", true, true, LocalTime.of(19, 10), null
-		));
+		)));
 
 		TaskResponse.Create created = taskService.createFromNaturalLanguage(user.getId(),
 			new TaskRequest.NaturalLanguage("목요일 저녁 7시 10분에 알고리즘 공부 2시간 잡아줘"));
@@ -164,12 +166,12 @@ class RecommendationIntentIntegrationTest {
 
 	@Test
 	void 의도를_변경하면_허용_기간과_필수_여부를_유지하며_기존_후보를_만료한다() {
-		when(llmParsingService.parseTask(any())).thenReturn(new ParsedTaskResponse(
+		when(llmParsingService.parseScheduleIntent(any(), org.mockito.ArgumentMatchers.isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
 			"과제", TaskCategory.ASSIGNMENT, 60, null, DayOfWeek.TUESDAY,
 			new DateRange(LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25)),
 			PreferredTimeRange.LUNCH, null, TaskPriority.NORMAL, "이번 주 화요일 점심이면 좋겠어",
 			false, false, null, null
-		));
+		)));
 		TaskResponse.Create created = taskService.createFromNaturalLanguage(user.getId(),
 			new TaskRequest.NaturalLanguage("이번 주 안에 화요일 점심이면 좋겠어"));
 		RecommendationResponse.Generate generated = recommendationService.recommend(user.getId(), created.id());

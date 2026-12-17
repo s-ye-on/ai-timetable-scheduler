@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
 import me.timetablescheduler.domain.llm.service.LlmParsingService;
 import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
@@ -18,6 +19,7 @@ import me.timetablescheduler.domain.task.dto.TaskResponse;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.user.reader.UserReader;
 import me.timetablescheduler.global.exception.ExceptionCode;
+import me.timetablescheduler.global.exception.LlmException;
 import me.timetablescheduler.global.exception.TaskException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,7 +35,25 @@ public class TaskService {
 
 	@Transactional
 	public TaskResponse.Create createFromNaturalLanguage(Long userId, TaskRequest.NaturalLanguage request) {
-		ParsedTaskResponse response = llmParsingService.parseTask(new LlmParseRequest(request.message(), request.selectedMinutes()));
+		var analysis = llmParsingService.parseScheduleIntent(
+			new LlmParseRequest(request.message(), request.selectedMinutes()), null);
+		if (analysis.intent() != ScheduleIntent.CREATE) {
+			throw new LlmException(ExceptionCode.LLM_CLARIFICATION_REQUIRED);
+		}
+		return saveNewTask(userId, analysis.createTask());
+	}
+
+	@Transactional
+	public TaskResponse.NaturalLanguageSubmit submitNaturalLanguage(Long userId, TaskRequest.NaturalLanguageSubmit request) {
+		var analysis = llmParsingService.parseScheduleIntent(
+			new LlmParseRequest(request.message(), request.selectedMinutes()), request.requestedIntent());
+		if (analysis.intent() != ScheduleIntent.CREATE) {
+			return new TaskResponse.NaturalLanguageSubmit.Guidance(analysis.intent());
+		}
+		return new TaskResponse.NaturalLanguageSubmit.Created(saveNewTask(userId, analysis.createTask()));
+	}
+
+	private TaskResponse.Create saveNewTask(Long userId, ParsedTaskResponse response) {
 		User user = userReader.read(userId);
 
 		Task task = Task.create(

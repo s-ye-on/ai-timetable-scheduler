@@ -65,9 +65,9 @@ export function ScheduledTasks({ api, query, now }: {
     </li>;
   }
 
-  return <section className="card confirmed-schedules" aria-labelledby="scheduled-title">
+  return <section id="confirmed-schedules" className="card confirmed-schedules" aria-labelledby="scheduled-title">
     <div className="confirmed-header">
-      <h2 id="scheduled-title">확정된 일정</h2>
+      <h2 id="scheduled-title" tabIndex={-1}>확정된 일정</h2>
       {query.data && <span className="badge">{upcoming.length}개</span>}
       {query.data && <button type="button" className="link-btn confirmed-refresh"
         aria-label="일정 목록 새로고침" onClick={() => refresh('')}>

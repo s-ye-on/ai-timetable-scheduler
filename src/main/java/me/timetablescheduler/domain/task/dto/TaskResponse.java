@@ -12,6 +12,16 @@ import me.timetablescheduler.domain.task.type.TaskStatus;
 
 public sealed interface TaskResponse permits TaskResponse.Create, TaskResponse.Read {
 
+	sealed interface NaturalLanguageSubmit permits NaturalLanguageSubmit.Created, NaturalLanguageSubmit.Guidance {
+		record Created(String kind, Create task) implements NaturalLanguageSubmit {
+			public Created(Create task) {
+				this("CREATED", task);
+			}
+		}
+
+		record Guidance(me.timetablescheduler.domain.llm.dto.ScheduleIntent kind) implements NaturalLanguageSubmit {}
+	}
+
 	record Create(
 		Long id,
 		String title,

@@ -3,17 +3,21 @@ import { TaskPlanningApi } from '@/features/tasks/api/task-planning.api';
 import { fixtureTask, fixtureRecommendation } from '@/test/task-api-fixture';
 import { recommendationFit } from '@/features/tasks/components/recommendation-candidates';
 
-it('Create_응답의_없는_확정시각만_null로_연결하고_저장된_조건을_보존한다', async () => {
+it('생성_응답의_없는_확정시각만_null로_연결하고_저장된_조건을_보존한다', async () => {
   const { scheduledStartAt: _start, scheduledEndAt: _end, ...created } = { ...fixtureTask(4), preferredDate: '2026-10-29', preferredStartTime: '19:10', dateRequired: true, timeRequired: true };
-  const request = vi.fn().mockResolvedValue(created);
-  expect(await new TaskPlanningApi({ authenticatedRequest: request }).analyze('한 시간 뒤 공부 1시간')).toEqual({ ...created, scheduledStartAt: null, scheduledEndAt: null });
-  expect(request.mock.calls).toEqual([['/tasks/natural-language', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"message":"한 시간 뒤 공부 1시간"}' }]]);
+  const request = vi.fn().mockResolvedValue({ kind: 'CREATED', task: created });
+  expect(await new TaskPlanningApi({ authenticatedRequest: request }).submit('한 시간 뒤 공부 1시간')).toEqual({ kind: 'CREATED', task: { ...created, scheduledStartAt: null, scheduledEndAt: null } });
+  expect(request.mock.calls).toEqual([['/tasks/natural-language/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"message":"한 시간 뒤 공부 1시간"}' }]]);
 });
 it.each(['', '   ', '가'.repeat(501)])('잘못된_입력은_서버에_전송하지_않는다_%s', async (message) => {
-  const request = vi.fn(); await expect(new TaskPlanningApi({ authenticatedRequest: request }).analyze(message)).rejects.toThrow(); expect(request).not.toHaveBeenCalled();
+  const request = vi.fn(); await expect(new TaskPlanningApi({ authenticatedRequest: request }).submit(message)).rejects.toThrow(); expect(request).not.toHaveBeenCalled();
 });
-it.each([null, {}, { ...fixtureTask(1), status: 'SCHEDULED' }, { ...fixtureTask(1), preferredStartTime: '25:10' }])('잘못된_분석_응답을_저장_성공으로_표시하지_않는다_%j', async (response) => {
-  await expect(new TaskPlanningApi({ authenticatedRequest: vi.fn().mockResolvedValue(response) }).analyze('공부 1시간')).rejects.toThrow();
+it.each([null, {}, { kind: 'CREATED', task: { ...fixtureTask(1), status: 'SCHEDULED' } }, { kind: 'CREATED', task: { ...fixtureTask(1), preferredStartTime: '25:10' } }])('잘못된_분석_응답을_저장_성공으로_표시하지_않는다_%j', async (response) => {
+  await expect(new TaskPlanningApi({ authenticatedRequest: vi.fn().mockResolvedValue(response) }).submit('공부 1시간')).rejects.toThrow();
+});
+it.each(['RESCHEDULE', 'CLARIFY', 'UNSUPPORTED'] as const)('생성하지_않는_의도_%s를_Task로_바꾸지_않는다', async (kind) => {
+  const request = vi.fn().mockResolvedValue({ kind });
+  expect(await new TaskPlanningApi({ authenticatedRequest: request }).submit('내일 독서 모임 저녁 8시로 바꿔줘')).toEqual({ kind });
 });
 it('빈_추천과_메시지는_정상_계약이고_점수나_서버_순위를_변경하지_않는다', async () => {
   const items = [{ ...fixtureRecommendation(1), rank: 2, score: 139 }, { ...fixtureRecommendation(1, 'PROPOSED', 12), rank: 1, score: 70 }];

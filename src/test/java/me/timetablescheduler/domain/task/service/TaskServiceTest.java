@@ -2,6 +2,8 @@ package me.timetablescheduler.domain.task.service;
 
 import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.service.LlmParsingService;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
@@ -48,7 +50,7 @@ class TaskServiceTest {
 		User user = 사용자_생성();
 		ParsedTaskResponse parsed = 분석_응답_생성(null);
 		when(userReader.read(1L)).thenReturn(user);
-		when(llmParsingService.parseTask(any(LlmParseRequest.class))).thenReturn(parsed);
+		when(llmParsingService.parseScheduleIntent(any(LlmParseRequest.class), org.mockito.ArgumentMatchers.isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, parsed));
 		when(taskRepository.save(any(Task.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
 		TaskResponse.Create response = taskService.createFromNaturalLanguage(
@@ -95,7 +97,7 @@ class TaskServiceTest {
 			"목요일 저녁 7시 10분에 알고리즘 공부 2시간", true, true, LocalTime.of(19, 10), null
 		);
 		when(userReader.read(1L)).thenReturn(user);
-		when(llmParsingService.parseTask(any(LlmParseRequest.class))).thenReturn(parsed);
+		when(llmParsingService.parseScheduleIntent(any(LlmParseRequest.class), org.mockito.ArgumentMatchers.isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, parsed));
 		when(taskRepository.save(any(Task.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
 		TaskResponse.Create response = taskService.createFromNaturalLanguage(

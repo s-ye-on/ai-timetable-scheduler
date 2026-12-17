@@ -14,6 +14,7 @@ import me.timetablescheduler.domain.task.service.TaskRescheduleService;
 import me.timetablescheduler.domain.task.service.TaskCancellationService;
 import me.timetablescheduler.domain.task.type.RescheduleScope;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -84,6 +85,16 @@ public class TaskController {
 		@Valid @RequestBody TaskRequest.NaturalLanguage naturalLanguage
 	) {
 		return taskService.createFromNaturalLanguage(userDetails.getId(), naturalLanguage);
+	}
+
+	@PostMapping("/natural-language/submit")
+	public ResponseEntity<TaskResponse.NaturalLanguageSubmit> submitNaturalLanguage(
+		@AuthenticationPrincipal CustomUserDetails userDetails,
+		@Valid @RequestBody TaskRequest.NaturalLanguageSubmit naturalLanguage
+	) {
+		TaskResponse.NaturalLanguageSubmit result = taskService.submitNaturalLanguage(userDetails.getId(), naturalLanguage);
+		HttpStatus status = result instanceof TaskResponse.NaturalLanguageSubmit.Created ? HttpStatus.CREATED : HttpStatus.OK;
+		return ResponseEntity.status(status).body(result);
 	}
 
 	@PutMapping("/{taskId}")

@@ -24,6 +24,8 @@ import me.timetablescheduler.domain.calendar.external.GoogleCalendarClient.Event
 import me.timetablescheduler.domain.recommendation.policy.BusyBlock;
 import me.timetablescheduler.domain.calendar.external.GoogleOAuthClient;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
@@ -75,9 +77,9 @@ class ReactMigrationFlowIntegrationTest {
     void 고정_시각과_외부_API_응답을_준비한다() {
         when(clock.getZone()).thenReturn(SEOUL);
         when(clock.instant()).thenReturn(TODAY.atTime(10, 0).atZone(SEOUL).toInstant());
-        when(openAi.parseTask(eq(SOURCE), eq(TODAY))).thenReturn(new ParsedTaskResponse(
+        when(openAi.parseScheduleIntent(eq(SOURCE), eq(TODAY), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
             "알고리즘 공부", TaskCategory.STUDY, 60, TODAY.plusDays(1), null, null,
-            PreferredTimeRange.EVENING, null, null, "LLM 요약", false, false, LocalTime.of(19, 0), null));
+            PreferredTimeRange.EVENING, null, null, "LLM 요약", false, false, LocalTime.of(19, 0), null)));
         when(oauth.exchangeCode("m7-fixture-code")).thenReturn(new GoogleTokenResponse()
             .setAccessToken("m7-test-only-access").setRefreshToken("m7-test-only-refresh").setExpiresInSeconds(3600L));
         when(google.getBusyBlocks(anyString(), anyString(), any(), any())).thenReturn(List.of());
@@ -315,7 +317,7 @@ class ReactMigrationFlowIntegrationTest {
             .isEqualTo("TASK_RESCHEDULE_CONDITIONS");
         verify(google, never()).changeEventTime(anyString(), anyString(), anyString(), anyString(), any(), any());
         verify(google, times(1)).createEvent(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
-        verify(openAi, times(1)).parseTask(eq(SOURCE), eq(TODAY));
+        verify(openAi, times(1)).parseScheduleIntent(eq(SOURCE), eq(TODAY), isNull());
     }
 
     @Test

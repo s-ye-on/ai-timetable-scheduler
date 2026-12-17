@@ -21,8 +21,8 @@ it('신규_가입부터_선택형_온보딩_미연동_추천_최종등록_홈_�
   f.transport.mockImplementation((path, options) => {
     if (path === '/api/auth/register') return Promise.resolve(fixtureJson(tokens, 201));
     if (path === '/api/auth/logout') return Promise.resolve(new Response(null, { status: 204 }));
-    if (path === '/tasks/natural-language') {
-      f.setTasks([fixtureTask(1)]); return Promise.resolve(fixtureJson(fixtureTask(1), 201));
+    if (path === '/tasks/natural-language/submit') {
+      f.setTasks([fixtureTask(1)]); return Promise.resolve(fixtureJson({ kind: 'CREATED', task: fixtureTask(1) }, 201));
     }
     if (path === '/tasks/1/recommendations' && options?.method === 'POST') {
       f.histories[1] = [fixtureRecommendation(1)];
@@ -62,7 +62,7 @@ it('신규_가입부터_선택형_온보딩_미연동_추천_최종등록_홈_�
   await user.click(await confirmed.findByRole('link', { name: '할 일 1' }));
   await screen.findByRole('region', { name: '일정 등록 완료' });
   const writes = () => f.transport.mock.calls.filter(([, options]) => options?.method === 'POST');
-  expect(writes().map(([path]) => path)).toEqual(['/api/auth/register', '/tasks/natural-language', '/tasks/1/recommendations', '/recommendations/10/select']);
+  expect(writes().map(([path]) => path)).toEqual(['/api/auth/register', '/tasks/natural-language/submit', '/tasks/1/recommendations', '/recommendations/10/select']);
   app.unmount(); render(<AppRoutes client={new AuthClient(localStorage, f.transport)} />);
   await screen.findByRole('region', { name: '일정 등록 완료' });
   expect(writes()).toHaveLength(4);

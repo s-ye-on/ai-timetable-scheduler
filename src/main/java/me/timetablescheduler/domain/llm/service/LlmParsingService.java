@@ -13,6 +13,8 @@ import lombok.extern.slf4j.Slf4j;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.LlmParseRequest;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
 import me.timetablescheduler.domain.task.type.DateExclusions;
@@ -31,7 +33,7 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class LlmParsingService {
 	// 프롬프트·응답 계약 또는 Java 해석 정책을 변경할 때 함께 올린다.
-	private static final int ANALYSIS_VERSION = 4;
+	private static final int ANALYSIS_VERSION = 5;
 	private enum AnalysisStage { INPUT, OPENAI_CALL, MODEL_RESPONSE, SOURCE_VALIDATION, NORMALIZATION, FINAL_VALIDATION }
 
 	private static final int TIME_SLOT_MINUTES = 30;
@@ -45,7 +47,7 @@ public class LlmParsingService {
 
 	public ParsedTaskResponse parseTask(LlmParseRequest request) {
 		long started = System.nanoTime();
-		AnalysisStage stage = AnalysisStage.INPUT;
+		AnalysisTrace trace = new AnalysisTrace(AnalysisStage.INPUT);
 		try {
 			if (request == null || request.message() == null || request.message().isBlank()) {
 				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
@@ -54,31 +56,14 @@ public class LlmParsingService {
 				validateDuration(request.durationOverrideMinutes());
 			}
 			LocalDateTime requestedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"));
-			stage = AnalysisStage.OPENAI_CALL;
+			trace.stage = AnalysisStage.OPENAI_CALL;
 			ParsedTaskResponse parsed = openAiClient.parseTask(request.message(), requestedAt.toLocalDate());
-			stage = AnalysisStage.MODEL_RESPONSE;
+			trace.stage = AnalysisStage.MODEL_RESPONSE;
 			if (parsed == null) {
 				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
 			}
 
-			stage = AnalysisStage.SOURCE_VALIDATION;
-			validateTitle(parsed);
-			temporalNormalizer.validateSupportedRequest(request.message());
-			var exclusions = exclusionValidator.verify(request.message(), parsed, requestedAt.toLocalDate());
-			String schedulingSource = exclusions.schedulingSource();
-			parsed = parsed.withExcludedDates(exclusions.dates());
-			validateSourceIntent(schedulingSource, parsed);
-			validateClarification(parsed, exclusions, requestedAt);
-			validateDateCondition(parsed);
-			validateDateRange(parsed.preferredDateRange());
-
-			stage = AnalysisStage.NORMALIZATION;
-			ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, exclusions, requestedAt);
-			ParsedTaskResponse normalized = normalize(temporal, request).withExcludedDates(exclusions.dates());
-			stage = AnalysisStage.FINAL_VALIDATION;
-			validate(normalized);
-			validateSourceIntent(schedulingSource, normalized);
-			return normalized;
+			return validateAndNormalize(request, parsed, requestedAt, trace);
 		} catch (RuntimeException failure) {
 			String code = "UNEXPECTED";
 			String reason = "NONE";
@@ -86,12 +71,104 @@ public class LlmParsingService {
 				code = llm.getExceptionCode().name();
 				if (llm.getReasonCode() != null) reason = llm.getReasonCode().name();
 				if (llm instanceof OpenAiClient.InvalidModelResponse) {
-					stage = AnalysisStage.MODEL_RESPONSE;
+					trace.stage = AnalysisStage.MODEL_RESPONSE;
 				}
 			}
 			log.warn("llm_analysis_failed stage={} errorCode={} reasonCode={} analysisVersion={} elapsedMs={}",
-				stage, code, reason, ANALYSIS_VERSION, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+				trace.stage, code, reason, ANALYSIS_VERSION, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
 			throw failure;
+		}
+	}
+
+	/** 새 일정·기존 일정 변경 요청을 한 번의 모델 호출로 구분한다. */
+	public ScheduleIntentResponse parseScheduleIntent(LlmParseRequest request, ScheduleIntent requestedOperation) {
+		long started = System.nanoTime();
+		AnalysisTrace trace = new AnalysisTrace(AnalysisStage.INPUT);
+		try {
+			if (request == null || request.message() == null || request.message().isBlank()) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
+			}
+			if (request.durationOverrideMinutes() != null) {
+				validateDuration(request.durationOverrideMinutes());
+			}
+			if (requestedOperation != null && requestedOperation != ScheduleIntent.CREATE) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_REQUEST);
+			}
+
+			LocalDateTime requestedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"));
+			trace.stage = AnalysisStage.OPENAI_CALL;
+			ScheduleIntentResponse response = openAiClient.parseScheduleIntent(
+				request.message(), requestedAt.toLocalDate(), requestedOperation);
+			trace.stage = AnalysisStage.MODEL_RESPONSE;
+			validateScheduleIntent(response);
+			if (response.intent() != ScheduleIntent.CREATE) {
+				return response;
+			}
+			return new ScheduleIntentResponse(ScheduleIntent.CREATE,
+				validateAndNormalize(request, response.createTask(), requestedAt, trace));
+		} catch (RuntimeException failure) {
+			logAnalysisFailure(trace, started, failure);
+			throw failure;
+		}
+	}
+
+	private void validateScheduleIntent(ScheduleIntentResponse response) {
+		if (response == null || response.intent() == null) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+		if (response.intent() == ScheduleIntent.CREATE && response.createTask() == null) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+		if (response.intent() != ScheduleIntent.CREATE && response.createTask() != null) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
+	}
+
+	private ParsedTaskResponse validateAndNormalize(
+		LlmParseRequest request,
+		ParsedTaskResponse parsed,
+		LocalDateTime requestedAt,
+		AnalysisTrace trace
+	) {
+		trace.stage = AnalysisStage.SOURCE_VALIDATION;
+		validateTitle(parsed);
+		temporalNormalizer.validateSupportedRequest(request.message());
+		var exclusions = exclusionValidator.verify(request.message(), parsed, requestedAt.toLocalDate());
+		String schedulingSource = exclusions.schedulingSource();
+		parsed = parsed.withExcludedDates(exclusions.dates());
+		validateSourceIntent(schedulingSource, parsed);
+		validateClarification(parsed, exclusions, requestedAt);
+		validateDateCondition(parsed);
+		validateDateRange(parsed.preferredDateRange());
+
+		trace.stage = AnalysisStage.NORMALIZATION;
+		ParsedTaskResponse temporal = temporalNormalizer.normalize(parsed, exclusions, requestedAt);
+		ParsedTaskResponse normalized = normalize(temporal, request).withExcludedDates(exclusions.dates());
+		trace.stage = AnalysisStage.FINAL_VALIDATION;
+		validate(normalized);
+		validateSourceIntent(schedulingSource, normalized);
+		return normalized;
+	}
+
+	private void logAnalysisFailure(AnalysisTrace trace, long started, RuntimeException failure) {
+		String code = "UNEXPECTED";
+		String reason = "NONE";
+		if (failure instanceof LlmException llm) {
+			code = llm.getExceptionCode().name();
+			if (llm.getReasonCode() != null) reason = llm.getReasonCode().name();
+			if (llm instanceof OpenAiClient.InvalidModelResponse) {
+				trace.stage = AnalysisStage.MODEL_RESPONSE;
+			}
+		}
+		log.warn("llm_analysis_failed stage={} errorCode={} reasonCode={} analysisVersion={} elapsedMs={}",
+			trace.stage, code, reason, ANALYSIS_VERSION, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+	}
+
+	private static final class AnalysisTrace {
+		private AnalysisStage stage;
+
+		private AnalysisTrace(AnalysisStage stage) {
+			this.stage = stage;
 		}
 	}
 

@@ -15,6 +15,8 @@ import me.timetablescheduler.auth.jwt.JwtTokenService;
 import me.timetablescheduler.domain.calendar.CalendarService;
 import me.timetablescheduler.domain.llm.dto.DateRange;
 import me.timetablescheduler.domain.llm.dto.ParsedTaskResponse;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntent;
+import me.timetablescheduler.domain.llm.dto.ScheduleIntentResponse;
 import me.timetablescheduler.domain.llm.dto.ScopedExclusion;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
 import me.timetablescheduler.domain.preference.Preference;
@@ -77,7 +79,7 @@ class LlmNaturalLanguageIntegrationTest {
             List.of(new ScopedExclusion(
                 ScopedExclusion.Scope.THIS_WEEK,
                 List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), null)), Set.of());
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         String body = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -96,7 +98,7 @@ class LlmNaturalLanguageIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.excludedDates", org.hamcrest.Matchers.containsInAnyOrder("2026-10-24", "2026-10-25")));
         assertThat(recommendations.recommend(user.getId(), taskId).recommendations()).isNotEmpty();
-        verify(client, times(1)).parseTask(source, LocalDate.of(2026, 10, 19));
+        verify(client, times(1)).parseScheduleIntent(source, LocalDate.of(2026, 10, 19), null);
     }
 
     @Test
@@ -108,7 +110,7 @@ class LlmNaturalLanguageIntegrationTest {
             null, null, null, source, false, false, null, null, null, null, Set.of(), List.of(
                 new ScopedExclusion(ScopedExclusion.Scope.DATE, List.of(), saturday),
                 new ScopedExclusion(ScopedExclusion.Scope.DATE, List.of(), sunday)), Set.of());
-        when(client.parseTask(source, LocalDate.of(2026, 10, 19))).thenReturn(raw);
+        when(client.parseScheduleIntent(source, LocalDate.of(2026, 10, 19), null)).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         String body = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isCreated())
@@ -139,7 +141,7 @@ class LlmNaturalLanguageIntegrationTest {
             new BusyBlock(sunday.plusDays(1).atStartOfDay(), saturday.plusWeeks(1).atStartOfDay())));
         assertThat(recommendations.recommend(user.getId(), taskId).recommendations()).isNotEmpty().allSatisfy(candidate ->
             assertThat(candidate.recommendedStartAt().toLocalDate()).isIn(saturday.plusWeeks(1), sunday.plusWeeks(1)));
-        verify(client, only()).parseTask(source, LocalDate.of(2026, 10, 19));
+        verify(client, only()).parseScheduleIntent(source, LocalDate.of(2026, 10, 19), null);
     }
 
     @Test
@@ -153,7 +155,7 @@ class LlmNaturalLanguageIntegrationTest {
                 var raw = mapper.treeToValue(row.get("raw"), ParsedTaskResponse.class);
                 when(clock.instant()).thenReturn(at.toInstant());
                 String token = 토큰();
-                when(client.parseTask(source, at.toLocalDate())).thenReturn(raw);
+                when(client.parseScheduleIntent(source, at.toLocalDate(), null)).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
                 var response = mvc.perform(post("/tasks/natural-language").header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -165,7 +167,7 @@ class LlmNaturalLanguageIntegrationTest {
                 var dates = mapper.readTree(saved.getContentAsString()).get("excludedDates");
                 assertThat(dates.values()).as(row.get("id").asString())
                     .containsExactlyInAnyOrderElementsOf(row.get("expectedDates").values());
-                verify(client).parseTask(source, at.toLocalDate());
+                verify(client).parseScheduleIntent(source, at.toLocalDate(), null);
             }
         }
         verifyNoMoreInteractions(client);
@@ -184,7 +186,7 @@ class LlmNaturalLanguageIntegrationTest {
         LocalTime time, int duration, LocalDate expectedDate, PreferredTimeRange band) throws Exception {
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, duration, null, day, null,
             time == null ? band : null, null, null, null, false, false, time, null);
-        when(client.parseTask(eq(source), eq(LocalDate.of(2026, 10, 19)))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), eq(LocalDate.of(2026, 10, 19)), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         var response = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.preferredDate").value(expectedDate.toString()))
@@ -216,9 +218,9 @@ class LlmNaturalLanguageIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"반드시 목요일 저녁 7시에만 가능해", "이번 주 안에 화요일 점심이면 좋겠어"})
     void G02_G05_활동명_누락은_정확한_400_응답이며_Task와_추천을_생성하지_않는다(String source) throws Exception {
-        when(client.parseTask(anyString(), any(LocalDate.class))).thenReturn(new ParsedTaskResponse(
+        when(client.parseScheduleIntent(anyString(), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
             null, null, null, null, DayOfWeek.THURSDAY, null, null, null, null, null,
-            true, true, LocalTime.of(19, 0), "활동명 확인 필요"));
+            true, true, LocalTime.of(19, 0), "활동명 확인 필요")));
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_LLM_TITLE"))
@@ -253,7 +255,7 @@ class LlmNaturalLanguageIntegrationTest {
             source.contains("/") ? new me.timetablescheduler.domain.llm.dto.DateRange(
                 LocalDate.of(2026, 10, 17), LocalDate.of(2026, 10, 20)) : null,
             null, null, null, "공부 1시간", false, false, truncatedTime, null);
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -277,7 +279,7 @@ class LlmNaturalLanguageIntegrationTest {
         String source = "오후에만 공부 1시간";
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, null, null, null,
             PreferredTimeRange.AFTERNOON, null, null, source, false, timeRequired, time, null);
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
             .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))));
         result.andExpect(status().is(status));
@@ -301,7 +303,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("영어공부", TaskCategory.STUDY, 240, null, null, null,
             null, null, null, source, false, false, null, null, null, null,
             Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         var created = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -315,7 +317,7 @@ class LlmNaturalLanguageIntegrationTest {
             .andExpect(jsonPath("$.excludedDaysOfWeek", org.hamcrest.Matchers.containsInAnyOrder("SATURDAY", "SUNDAY")))
             .andExpect(jsonPath("$.description").value(source));
 
-        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+        verify(client, times(1)).parseScheduleIntent(eq(source), any(LocalDate.class), isNull());
         verifyNoInteractions(calendar);
     }
 
@@ -328,7 +330,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, LocalDate.of(2026, 10, 24),
             null, null, null, null, null, source, true, false, null, clarification, null, null,
             Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -338,7 +340,7 @@ class LlmNaturalLanguageIntegrationTest {
             .andExpect(content().string(org.hamcrest.Matchers.not(
                 org.hamcrest.Matchers.containsString("10월 24일은 토요일이라 주말 제외 조건과 충돌해요."))));
         assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId())).isEmpty();
-        verify(client, times(1)).parseTask(eq(source), any(LocalDate.class));
+        verify(client, times(1)).parseScheduleIntent(eq(source), any(LocalDate.class), isNull());
         verifyNoInteractions(calendar);
     }
 
@@ -351,7 +353,7 @@ class LlmNaturalLanguageIntegrationTest {
         throws Exception {
         var raw = new ParsedTaskResponse("과제", TaskCategory.ASSIGNMENT, 60, null, null, null,
             null, null, null, source, false, true, LocalTime.of(19, 0), null);
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -372,7 +374,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("과제", TaskCategory.ASSIGNMENT, 60, LocalDate.of(2026, 10, 24),
             null, range, null, null, null, source, true, false, null, "주말 조건과 충돌합니다.", null, null,
             Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -388,7 +390,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, LocalDate.of(2026, 10, 24),
             null, null, null, null, null, source, false, false, null, null, null, null,
             Set.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
 
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
@@ -402,13 +404,13 @@ class LlmNaturalLanguageIntegrationTest {
         String source = "주말 빼고 영어공부 4시간";
         var raw = new ParsedTaskResponse("영어공부", TaskCategory.STUDY, 240, null, null, null,
             null, null, null, source, false, false, null, null);
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.excludedDaysOfWeek").isEmpty())
             .andExpect(jsonPath("$.excludedDates").isEmpty());
-        verify(client, only()).parseTask(eq(source), any(LocalDate.class));
+        verify(client, only()).parseScheduleIntent(eq(source), any(LocalDate.class), isNull());
         verifyNoInteractions(calendar);
     }
 
@@ -437,7 +439,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, 60, null,
             source.startsWith("목요일") ? DayOfWeek.THURSDAY : null, null,
             null, null, null, source, false, false, time, null);
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         var response = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("UNSCHEDULED"))
@@ -542,9 +544,9 @@ class LlmNaturalLanguageIntegrationTest {
     }
 
     private me.timetablescheduler.domain.task.Task 상대_Task_생성(String source) throws Exception {
-        when(client.parseTask(eq(source), any(LocalDate.class))).thenReturn(new ParsedTaskResponse(
+        when(client.parseScheduleIntent(eq(source), any(LocalDate.class), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
             "공부", TaskCategory.STUDY, null, null, null, null, null, null, null, source,
-            true, true, null, null, me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT, 60));
+            true, true, null, null, me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT, 60)));
         var response = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(java.util.Map.of("message", source))))
             .andExpect(status().isCreated()).andReturn();
@@ -555,8 +557,8 @@ class LlmNaturalLanguageIntegrationTest {
     @CsvSource({"공부하고 싶어,,,60", "공부 2시간,120,,120", "공부 2시간,120,60,60", "공부하고 싶어,,120,120", "공부 1시간,60,180,180"})
     void 소요_시간은_직접_선택한_값과_문장과_기본값_순으로_저장하고_다시_불러온다(
         String message, Integer parsed, Integer selected, int expected) throws Exception {
-        when(client.parseTask(eq(message), any())).thenReturn(new ParsedTaskResponse(
-            "공부", TaskCategory.STUDY, parsed, null, null, null, null, null, null, message));
+        when(client.parseScheduleIntent(eq(message), any(), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
+            "공부", TaskCategory.STUDY, parsed, null, null, null, null, null, null, message)));
         var request = mapper.createObjectNode().put("message", message);
         if (selected != null) request.put("durationOverrideMinutes", selected.intValue());
         var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
@@ -566,16 +568,16 @@ class LlmNaturalLanguageIntegrationTest {
         long id = mapper.readTree(result.getResponse().getContentAsString()).path("id").longValue();
         mvc.perform(get("/tasks/{id}", id).header("Authorization", 토큰()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.durationMinutes").value(expected));
-        verify(client, only()).parseTask(message, LocalDate.of(2026, 10, 19));
+        verify(client, only()).parseScheduleIntent(message, LocalDate.of(2026, 10, 19), null);
         verifyNoInteractions(calendar);
     }
 
     @Test
     void 직접_입력한_구십_분은_추천_길이에만_적용하고_한_시간_뒤_시작_조건을_보존한다() throws Exception {
         String message = "한 시간 뒤에 공부할래";
-        when(client.parseTask(eq(message), any())).thenReturn(new ParsedTaskResponse(
+        when(client.parseScheduleIntent(eq(message), any(), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, new ParsedTaskResponse(
             "공부", TaskCategory.STUDY, null, null, null, null, null, null, null, message,
-            true, true, null, null, me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT, 60));
+            true, true, null, null, me.timetablescheduler.domain.llm.dto.RelativeStartMode.EXACT, 60)));
         var result = mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰())
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(
                     java.util.Map.of("message", message, "durationOverrideMinutes", 90))))
@@ -587,7 +589,7 @@ class LlmNaturalLanguageIntegrationTest {
             assertThat(candidate.recommendedStartAt()).isEqualTo(start);
             assertThat(candidate.recommendedEndAt()).isEqualTo(start.plusMinutes(90));
         });
-        verify(client, only()).parseTask(message, start.toLocalDate());
+        verify(client, only()).parseScheduleIntent(message, start.toLocalDate(), null);
     }
 
     @ParameterizedTest
@@ -608,7 +610,7 @@ class LlmNaturalLanguageIntegrationTest {
         var raw = new ParsedTaskResponse("공부", TaskCategory.STUDY, null, saturday, null, null, null, null, null,
             message, true, false, null, null, null, null, Set.of(), List.of(new ScopedExclusion(
                 ScopedExclusion.Scope.THIS_WEEK, List.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), null)), Set.of());
-        when(client.parseTask(eq(message), any())).thenReturn(raw);
+        when(client.parseScheduleIntent(eq(message), any(), isNull())).thenReturn(new ScheduleIntentResponse(ScheduleIntent.CREATE, raw));
         mvc.perform(post("/tasks/natural-language").header("Authorization", 토큰()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(java.util.Map.of("message", message, "durationOverrideMinutes", 90))))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.reasonCode").value("REQUIRED_DATE_EXCLUDED"));
