@@ -35,18 +35,73 @@ class OpenAiScheduleIntentTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ScheduleIntent.class, names = {"RESCHEDULE", "CLARIFY", "UNSUPPORTED"})
+    @EnumSource(value = ScheduleIntent.class, names = {"CLARIFY", "UNSUPPORTED"})
     void 생성_외_의도는_신규_조건없이_구분하고_한번만_호출한다(ScheduleIntent intent) {
         server.expect(requestTo("https://openai.test/v1/responses"))
             .andExpect(jsonPath("$.store").value(false))
             .andExpect(jsonPath("$.model").value("test-model"))
             .andExpect(jsonPath("$.text.format.strict").value(true))
             .andExpect(jsonPath("$.text.format.schema.additionalProperties").value(false))
-            .andExpect(jsonPath("$.text.format.schema.required").value(org.hamcrest.Matchers.containsInAnyOrder("intent", "createTask")))
-            .andRespond(withSuccess(응답("{\"intent\":\"" + intent + "\",\"createTask\":null}"), MediaType.APPLICATION_JSON));
+            .andExpect(jsonPath("$.text.format.schema.required").value(org.hamcrest.Matchers.containsInAnyOrder("intent", "createTask", "reschedule")))
+            .andRespond(withSuccess(응답("{\"intent\":\"" + intent + "\",\"createTask\":null,\"reschedule\":null}"), MediaType.APPLICATION_JSON));
         var result = client.parseScheduleIntent("독서 모임을 30분 늦춰줘", date, null);
         assertThat(result.intent()).isEqualTo(intent);
         assertThat(result.createTask()).isNull();
+        assertThat(result.reschedule()).isNull();
+        server.verify();
+    }
+
+    @Test
+    void 변경_의도는_기존_일정과_새_시각을_분리해_해석한다() {
+        String raw = """
+            {"intent":"RESCHEDULE","createTask":null,"reschedule":{
+              "target":{"title":"독서 모임","date":"2026-12-18","startTime":null},
+              "change":{"date":null,"startTime":"20:00","relativeMinutes":null},
+              "ambiguousDate":null
+            }}
+            """;
+        server.expect(requestTo("https://openai.test/v1/responses"))
+            .andExpect(jsonPath("$.text.format.schema.properties.reschedule.required")
+                .value(org.hamcrest.Matchers.containsInAnyOrder("target", "change", "ambiguousDate")))
+            .andExpect(jsonPath("$.text.format.schema.properties.reschedule.properties.target.required")
+                .value(org.hamcrest.Matchers.containsInAnyOrder("title", "date", "startTime")))
+            .andExpect(jsonPath("$.text.format.schema.properties.reschedule.properties.change.required")
+                .value(org.hamcrest.Matchers.containsInAnyOrder("date", "startTime", "relativeMinutes")))
+            .andExpect(request -> {
+                String instructions = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                assertThat(instructions).contains("target은 기존 확정 일정을 찾는 조건", "change는 옮길 목적지 조건",
+                    "target.date=내일", "change.date=내일", "ambiguousDate=내일");
+            })
+            .andRespond(withSuccess(응답(raw), MediaType.APPLICATION_JSON));
+
+        var result = client.parseScheduleIntent("내일 있는 독서 모임을 저녁 8시로 바꿔줘", date, null);
+
+        assertThat(result.intent()).isEqualTo(ScheduleIntent.RESCHEDULE);
+        assertThat(result.createTask()).isNull();
+        assertThat(result.reschedule().target().title()).isEqualTo("독서 모임");
+        assertThat(result.reschedule().target().date()).isEqualTo(LocalDate.of(2026, 12, 18));
+        assertThat(result.reschedule().change().startTime()).hasToString("20:00");
+        assertThat(result.reschedule().ambiguousDate()).isNull();
+        server.verify();
+    }
+
+    @Test
+    void 날짜_역할이_애매하면_날짜를_대상이나_목적지에_억지로_넣지_않는다() {
+        String raw = """
+            {"intent":"RESCHEDULE","createTask":null,"reschedule":{
+              "target":{"title":"독서 모임","date":null,"startTime":null},
+              "change":{"date":null,"startTime":"20:00","relativeMinutes":null},
+              "ambiguousDate":"2026-12-18"
+            }}
+            """;
+        server.expect(requestTo("https://openai.test/v1/responses"))
+            .andRespond(withSuccess(응답(raw), MediaType.APPLICATION_JSON));
+
+        var result = client.parseScheduleIntent("내일 독서 모임 저녁 8시로 바꿔줘", date, null);
+
+        assertThat(result.reschedule().target().date()).isNull();
+        assertThat(result.reschedule().change().date()).isNull();
+        assertThat(result.reschedule().ambiguousDate()).isEqualTo(LocalDate.of(2026, 12, 18));
         server.verify();
     }
 
@@ -63,10 +118,13 @@ class OpenAiScheduleIntentTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "null", "{\"intent\":\"UNKNOWN\",\"createTask\":null}",
-        "{\"intent\":\"CREATE\",\"createTask\":null}", "{\"intent\":\"RESCHEDULE\"}",
-        "{\"intent\":\"RESCHEDULE\",\"createTask\":{},\"extra\":true}",
-        "{\"intent\":\"RESCHEDULE\",\"createTask\":{\"title\":\"잘못된_신규_조건\"}}"})
+    @ValueSource(strings = {"{}", "null", "{\"intent\":\"UNKNOWN\",\"createTask\":null,\"reschedule\":null}",
+        "{\"intent\":\"CREATE\",\"createTask\":null,\"reschedule\":null}",
+        "{\"intent\":\"RESCHEDULE\",\"createTask\":null,\"reschedule\":null}",
+        "{\"intent\":\"RESCHEDULE\",\"createTask\":{},\"reschedule\":null}",
+        "{\"intent\":\"RESCHEDULE\",\"createTask\":null,\"reschedule\":{\"target\":{\"title\":\"독서\",\"date\":\"2026-12-18\",\"startTime\":null},\"change\":{\"date\":\"2026-12-19\",\"startTime\":null,\"relativeMinutes\":30},\"ambiguousDate\":null}}",
+        "{\"intent\":\"RESCHEDULE\",\"createTask\":null,\"reschedule\":{\"target\":{\"title\":\"독서\",\"date\":\"2026-02-30\",\"startTime\":null},\"change\":{\"date\":null,\"startTime\":null,\"relativeMinutes\":null},\"ambiguousDate\":null}}",
+        "{\"intent\":\"RESCHEDULE\",\"createTask\":null,\"reschedule\":{\"target\":{\"title\":\"독서\",\"date\":\"2026-12-18\",\"startTime\":null},\"change\":{\"date\":null,\"startTime\":\"25:00\",\"relativeMinutes\":null},\"ambiguousDate\":\"2026-12-18\"}}"})
     void 누락되거나_알수없거나_혼합된_응답은_생성으로_우회하지_않는다(String raw) {
         server.expect(requestTo("https://openai.test/v1/responses"))
             .andRespond(withSuccess(응답(raw), MediaType.APPLICATION_JSON));

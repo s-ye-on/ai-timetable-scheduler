@@ -11,6 +11,7 @@ import me.timetablescheduler.domain.task.dto.TaskRequest;
 import me.timetablescheduler.domain.task.dto.TaskResponse;
 import me.timetablescheduler.domain.task.service.TaskService;
 import me.timetablescheduler.domain.task.service.TaskRescheduleService;
+import me.timetablescheduler.domain.task.service.TaskRescheduleTargetService;
 import me.timetablescheduler.domain.task.service.TaskCancellationService;
 import me.timetablescheduler.domain.task.type.RescheduleScope;
 import org.springframework.http.HttpStatus;
@@ -24,8 +25,17 @@ import org.springframework.web.bind.annotation.*;
 public class TaskController {
 	private final TaskCancellationService taskCancellationService;
 	private final TaskRescheduleService taskRescheduleService;
+	private final TaskRescheduleTargetService taskRescheduleTargetService;
 
 	public record RescheduleRequest(@NotNull LocalDateTime startAt, UUID expectedRevision, RescheduleScope scope) {}
+
+	@PostMapping("/reschedule/targets")
+	public TaskRescheduleTargetService.Result rescheduleTargets(
+		@Valid @RequestBody TaskRescheduleTargetService.Request request,
+		@AuthenticationPrincipal CustomUserDetails userDetails
+	) {
+		return taskRescheduleTargetService.find(userDetails.getId(), request);
+	}
 
 	@GetMapping("/{taskId}/reschedule/options")
 	public TaskRescheduleService.Options rescheduleOptions(@PathVariable Long taskId, @RequestParam RescheduleScope scope,

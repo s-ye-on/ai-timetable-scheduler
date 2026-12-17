@@ -15,6 +15,8 @@ public interface RecommendationRepository extends JpaRepository<Recommendation, 
 
 	List<Recommendation> findAllByTaskIdAndUserId(Long taskId, Long userId);
 
+	List<Recommendation> findAllByUserIdAndTaskIdIn(Long userId, Collection<Long> taskIds);
+
 	List<Recommendation> findAllByTaskIdAndUserIdAndStatusOrderByRankAsc(
 		Long taskId,
 		Long userId,

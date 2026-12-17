@@ -9,6 +9,18 @@ import { fixtureJson } from '@/test/settings-api-fixture';
 import { navigateApp } from '@/app/app-routing';
 
 const scrollIntoView = vi.fn();
+const rescheduleResponse = {
+  kind: 'RESCHEDULE',
+  reschedule: {
+    target: { title: '독서 모임', date: '2026-10-26', startTime: null },
+    change: { date: null, startTime: '20:00', relativeMinutes: null },
+    ambiguousDate: null,
+  },
+};
+const rescheduleTarget = {
+  taskId: 31, title: '독서 모임', currentStartAt: '2026-10-26T19:00:00', currentEndAt: '2026-10-26T21:00:00',
+  durationMinutes: 120, scheduleRevision: '12ccabb2-bbf9-4f8f-8f91-5ef54ef677ca',
+};
 
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, 'fixture-access');
@@ -95,31 +107,183 @@ it.each([
   expect(window.location.hash).toBe('#planner');
 });
 
-it('시간_변경_의도는_새_Task를_저장하거나_자동_추천하지_않고_확정_일정_안내를_보인다', async () => {
+it('시간_변경_의도는_새_Task를_저장하거나_자동_추천하지_않고_대상_선택을_보인다', async () => {
   const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
-    ? Promise.resolve(fixtureJson({ kind: 'RESCHEDULE' })) : original(path, options));
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: false }))
+      : original(path, options));
   mount(fixture); const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '내일 독서 모임 저녁 8시로 바꿔줘');
   await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
-  expect(await screen.findByText('기존 일정의 시간을 변경하려는 요청으로 이해했어요')).toBeVisible();
-  expect(screen.getByRole('link', { name: '확정된 일정 보기' })).toHaveAttribute('href', '/#home');
+  expect(await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' })).toBeVisible();
+  expect(screen.getByText(/120분/)).toBeVisible();
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '이 일정 선택' }));
+  expect(screen.getByRole('status')).toHaveTextContent('아직 변경되지 않았어요');
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
-    .toEqual(['/tasks/natural-language/submit']);
+    .toEqual(['/tasks/natural-language/submit', '/tasks/reschedule/targets']);
   expect(screen.queryByRole('region', { name: '알고리즘 공부' })).not.toBeInTheDocument();
 });
 
-it('홈의_시간_변경_안내는_확정된_일정_제목으로_이동하고_포커스를_옮긴다', async () => {
+it('홈의_검색_결과가_없으면_확정된_일정_목록으로_이동하고_포커스를_옮긴다', async () => {
   const task = fixtureTask(1, 'SCHEDULED');
   const fixture = createTaskFixture([task]); const original = fixture.transport.getMockImplementation()!;
   fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
-    ? Promise.resolve(fixtureJson({ kind: 'RESCHEDULE' })) : original(path, options));
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [], total: 0, hasPendingChange: false }))
+      : original(path, options));
   window.history.replaceState(null, '', '/#home'); mount(fixture); const user = userEvent.setup();
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '일정을 옮겨줘');
   await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   await user.click(await screen.findByRole('button', { name: '확정된 일정 보기' }));
   expect(document.activeElement).toBe(document.getElementById('scheduled-title'));
   expect(scrollIntoView).toHaveBeenCalled();
+});
+
+it('날짜의_역할은_사용자가_선택하고_분석을_다시_요청하지_않는다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  const ambiguous = { ...rescheduleResponse, reschedule: {
+    ...rescheduleResponse.reschedule,
+    target: { ...rescheduleResponse.reschedule.target, date: null },
+    ambiguousDate: '2026-10-26',
+  } };
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(ambiguous))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '내일 독서 모임 저녁 8시로 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByText(/은 어떤 날짜인가요/)).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/reschedule/targets')).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: '그날 예정된 독서 모임을 변경할래요' }));
+  await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' });
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language/submit')).toHaveLength(1);
+  const lookup = fixture.transport.mock.calls.find(([path]) => path === '/tasks/reschedule/targets');
+  expect(JSON.parse(String(lookup?.[1]?.body))).toEqual({ title: '독서 모임', date: '2026-10-26', startTime: null, page: 0 });
+});
+
+it('모호한_날짜를_새_시간으로_고르면_대상_조회에는_넣지_않고_변경_내용에_표시한다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  const ambiguous = { ...rescheduleResponse, reschedule: {
+    ...rescheduleResponse.reschedule,
+    target: { ...rescheduleResponse.reschedule.target, date: null },
+    ambiguousDate: '2026-10-26',
+  } };
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(ambiguous))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임을 내일 저녁 8시로 옮겨줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await user.click(await screen.findByRole('button', { name: '독서 모임을 그날로 옮길래요' }));
+  await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' });
+  const lookup = fixture.transport.mock.calls.find(([path]) => path === '/tasks/reschedule/targets');
+  expect(JSON.parse(String(lookup?.[1]?.body))).toEqual({ title: '독서 모임', date: null, startTime: null, page: 0 });
+  expect(screen.getByText(/요청하신 변경 내용은 10월 26일/)).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language/submit')).toHaveLength(1);
+});
+
+it('동명_일정은_명시적으로_선택하고_선택만으로_시간_변경_API를_호출하지_않는다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  const later = { ...rescheduleTarget, taskId: 32, currentStartAt: '2026-10-27T14:00:00', currentEndAt: '2026-10-27T15:00:00', durationMinutes: 60 };
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [rescheduleTarget, later], total: 2, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임 저녁 8시로 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' });
+  const radios = screen.getAllByRole('radio', { name: /독서 모임/ });
+  expect(radios).toHaveLength(2); expect(radios.every((radio) => !radio.hasAttribute('checked'))).toBe(true);
+  await user.click(radios[1]);
+  expect(radios[1]).toBeChecked();
+  await user.click(screen.getByRole('button', { name: '이 일정 선택' }));
+  expect(screen.getAllByRole('status').at(-1)).toHaveTextContent('아직 변경되지 않았어요');
+  await user.click(radios[0]);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(fixture.transport.mock.calls.filter(([path]) => String(path).includes('/reschedule') && path !== '/tasks/reschedule/targets')).toHaveLength(0);
+});
+
+it('대상_검색_실패는_분석을_되풀이하지_않고_검색만_다시_시도한다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  let lookupAttempts = 0;
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? ++lookupAttempts === 1 ? Promise.reject(new TypeError('network')) : Promise.resolve(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임 저녁 8시로 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await user.click(await screen.findByRole('button', { name: '일정 다시 찾기' }));
+  await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' });
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language/submit')).toHaveLength(1);
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/reschedule/targets')).toHaveLength(2);
+});
+
+it('변경_대상이_여러_페이지면_분석을_반복하지_않고_다음_목록만_조회한다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  const firstPage = Array.from({ length: 5 }, (_, index) => ({ ...rescheduleTarget, taskId: 41 + index, title: `독서 모임 ${index + 1}` }));
+  const lastPage = { ...rescheduleTarget, taskId: 46, title: '독서 모임 6' };
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets'
+      ? Promise.resolve(fixtureJson(JSON.parse(String(options?.body)).page === 0
+        ? { candidates: firstPage, total: 6, hasPendingChange: false }
+        : { candidates: [lastPage], total: 6, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임 시간을 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await screen.findByText('독서 모임 1');
+  await user.click(screen.getByRole('button', { name: '다음 일정 더 보기' }));
+  expect(await screen.findByText('독서 모임 6')).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === '/tasks/natural-language/submit')).toHaveLength(1);
+  const lookups = fixture.transport.mock.calls.filter(([path]) => path === '/tasks/reschedule/targets');
+  expect(lookups).toHaveLength(2);
+  expect(JSON.parse(String(lookups[1][1]?.body))).toMatchObject({ page: 1 });
+});
+
+it('확인_중인_변경이_있어도_찾은_대상은_선택할_수_있다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: true }))
+      : original(path, options));
+  mount(fixture); const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임 시간을 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByText('확인 중인 일정 변경이나 취소가 있어요. 아래 일정은 별도로 선택할 수 있어요.')).toBeVisible();
+  expect(screen.getByText('독서 모임')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: '이 일정 선택' }));
+  expect(screen.getAllByRole('status').at(-1)).toHaveTextContent('아직 변경되지 않았어요');
+});
+
+it('이전_대상_조회가_늦게_끝나도_수정한_문장의_새_대상을_덮어쓰지_않는다', async () => {
+  const fixture = planningFixture(); const original = fixture.transport.getMockImplementation()!;
+  let releaseOldLookup!: (value: Response) => void;
+  const newResponse = { ...rescheduleResponse, reschedule: { ...rescheduleResponse.reschedule, target: { title: '영어 모임', date: '2026-10-27', startTime: null } } };
+  const newTarget = { ...rescheduleTarget, taskId: 88, title: '영어 모임', currentStartAt: '2026-10-27T19:00:00', currentEndAt: '2026-10-27T20:00:00', durationMinutes: 60 };
+  fixture.transport.mockImplementation((path, options) => {
+    if (path === '/tasks/natural-language/submit') return Promise.resolve(fixtureJson(String(options?.body).includes('영어 모임') ? newResponse : rescheduleResponse));
+    if (path === '/tasks/reschedule/targets') return JSON.parse(String(options?.body)).title === '독서 모임'
+      ? new Promise((resolve) => { releaseOldLookup = resolve; })
+      : Promise.resolve(fixtureJson({ candidates: [newTarget], total: 1, hasPendingChange: false }));
+    return original(path, options);
+  });
+  mount(fixture); const user = userEvent.setup(); const input = await screen.findByLabelText('어떤 일정을 계획하고 있나요?');
+  await user.type(input, '독서 모임 시간을 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  await waitFor(() => expect(releaseOldLookup).toBeTypeOf('function'));
+  await user.clear(input); await user.type(input, '영어 모임 시간을 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+  expect(await screen.findByText('영어 모임')).toBeVisible();
+  await act(async () => releaseOldLookup(fixtureJson({ candidates: [rescheduleTarget], total: 1, hasPendingChange: false })));
+  expect(screen.getByText('영어 모임')).toBeVisible();
+  expect(screen.queryByText('독서 모임')).not.toBeInTheDocument();
 });
 
 it('모호한_의도는_사용자_선택에_따라_한_번만_새_일정으로_재제출하고_다시_모호하면_편집을_안내한다', async () => {

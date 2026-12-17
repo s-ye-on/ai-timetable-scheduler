@@ -1,7 +1,9 @@
 package me.timetablescheduler.domain.llm.external;
 
 import java.time.DayOfWeek;
+import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -145,8 +147,8 @@ public class OpenAiClient {
 	}
 
 	private void validateScheduleIntentResponse(JsonNode response) {
-		if (!response.isObject() || response.size() != 2
-			|| !response.has("intent") || !response.has("createTask")
+		if (!response.isObject() || response.size() != 3
+			|| !response.has("intent") || !response.has("createTask") || !response.has("reschedule")
 			|| !response.path("intent").isString()) {
 			throw new InvalidModelResponse();
 		}
@@ -159,11 +161,89 @@ public class OpenAiClient {
 		}
 
 		JsonNode createTask = response.path("createTask");
-		if (intent != ScheduleIntent.CREATE) {
-			if (!createTask.isNull()) throw new InvalidModelResponse();
+		JsonNode reschedule = response.path("reschedule");
+		if (intent == ScheduleIntent.CREATE) {
+			if (!reschedule.isNull()) throw new InvalidModelResponse();
+			validateParsedTaskObject(createTask);
 			return;
 		}
-		validateParsedTaskObject(createTask);
+		if (!createTask.isNull()) throw new InvalidModelResponse();
+		if (intent == ScheduleIntent.RESCHEDULE) {
+			validateRescheduleAnalysis(reschedule);
+			return;
+		}
+		if (!reschedule.isNull()) throw new InvalidModelResponse();
+	}
+
+	private void validateRescheduleAnalysis(JsonNode analysis) {
+		if (!analysis.isObject() || analysis.size() != 3
+			|| !analysis.has("target") || !analysis.has("change") || !analysis.has("ambiguousDate")) {
+			throw new InvalidModelResponse();
+		}
+		JsonNode target = analysis.path("target");
+		JsonNode change = analysis.path("change");
+		if (!target.isObject() || target.size() != 3
+			|| !target.has("title") || !target.has("date") || !target.has("startTime")) {
+			throw new InvalidModelResponse();
+		}
+		if (!change.isObject() || change.size() != 3
+			|| !change.has("date") || !change.has("startTime") || !change.has("relativeMinutes")) {
+			throw new InvalidModelResponse();
+		}
+		validateNullableTitle(target.path("title"));
+		validateNullableDate(target.path("date"));
+		validateNullableTime(target.path("startTime"));
+		validateNullableDate(change.path("date"));
+		validateNullableTime(change.path("startTime"));
+		validateRelativeMinutes(change.path("relativeMinutes"));
+		validateNullableDate(analysis.path("ambiguousDate"));
+
+		if (!change.path("relativeMinutes").isNull()
+			&& (!change.path("date").isNull() || !change.path("startTime").isNull())) {
+			throw new InvalidModelResponse();
+		}
+		if (!analysis.path("ambiguousDate").isNull()
+			&& (!target.path("date").isNull() || !change.path("date").isNull())) {
+			throw new InvalidModelResponse();
+		}
+		if (!analysis.path("ambiguousDate").isNull() && !change.path("relativeMinutes").isNull()) {
+			throw new InvalidModelResponse();
+		}
+	}
+
+	private void validateNullableTitle(JsonNode value) {
+		if (!value.isNull() && (!value.isString() || value.asString().isBlank() || value.asString().length() > 100)) {
+			throw new InvalidModelResponse();
+		}
+	}
+
+	private void validateNullableDate(JsonNode value) {
+		if (value.isNull()) return;
+		if (!value.isString()) throw new InvalidModelResponse();
+		try {
+			LocalDate date = LocalDate.parse(value.asString());
+			if (date.getYear() < 1 || date.getYear() > 9999) throw new InvalidModelResponse();
+		} catch (DateTimeException exception) {
+			throw new InvalidModelResponse();
+		}
+	}
+
+	private void validateNullableTime(JsonNode value) {
+		if (value.isNull()) return;
+		if (!value.isString()) throw new InvalidModelResponse();
+		try {
+			LocalTime time = LocalTime.parse(value.asString());
+			if (time.getSecond() != 0 || time.getNano() != 0) throw new InvalidModelResponse();
+		} catch (DateTimeException exception) {
+			throw new InvalidModelResponse();
+		}
+	}
+
+	private void validateRelativeMinutes(JsonNode value) {
+		if (value.isNull()) return;
+		if (!value.isInt() || value.asInt() == 0) {
+			throw new InvalidModelResponse();
+		}
 	}
 
 	@SuppressWarnings("unchecked")
@@ -218,16 +298,23 @@ public class OpenAiClient {
 		String requestedHint = requestedOperation == null ? "없음" : requestedOperation.name();
 		return createInstructions(requestDate, 18, 18) + """
 
-			이번 호출의 최상위 JSON 계약은 위의 기존 단일 Task 형식을 대체합니다. 최상위에는 intent와 createTask만 넣으세요.
-			- CREATE: 새 할 일을 추가하거나 새 일정 추천을 요청합니다. createTask에는 위의 18개 필드를 모두 넣습니다.
-			- RESCHEDULE: 이미 확정한 일정의 날짜·시각을 바꾸거나 옮기려는 요청입니다. createTask는 null입니다.
-			- CLARIFY: 새 일정 생성인지 기존 일정 변경인지 문장만으로 안전하게 구분할 수 없습니다. createTask는 null입니다.
-			- UNSUPPORTED: 취소·삭제·조회·여러 작업을 한 번에 요청하는 등 이번 생성/변경 안내 범위 밖의 요청입니다. createTask는 null입니다.
+			이번 호출의 최상위 JSON 계약은 위의 기존 단일 Task 형식을 대체합니다. 최상위에는 intent, createTask, reschedule만 넣으세요.
+			- CREATE: 새 할 일을 추가하거나 새 일정 추천을 요청합니다. createTask에는 위의 18개 필드를 모두 넣고 reschedule은 null입니다.
+			- RESCHEDULE: 이미 확정한 일정의 날짜·시각을 바꾸거나 옮기려는 요청입니다. createTask는 null이고 reschedule에는 대상과 변경 조건을 넣습니다.
+			- CLARIFY: 새 일정 생성인지 기존 일정 변경인지 문장만으로 안전하게 구분할 수 없습니다. createTask와 reschedule은 null입니다.
+			- UNSUPPORTED: 취소·삭제·조회·여러 작업을 한 번에 요청하는 등 이번 생성/변경 안내 범위 밖의 요청입니다. createTask와 reschedule은 null입니다.
 			- 반복·필수 조건 누락·조건 모순처럼 새 일정 생성 안에서 기존 검증이 필요한 문제는 CREATE로 분류하고, createTask의 clarificationReason과 조건 필드에 그대로 표현하세요.
 			- 클라이언트 힌트는 %s 입니다. 이 힌트는 이전 CLARIFY 뒤 사용자가 새 일정 생성을 선택했다는 보조 정보입니다. 원문이 명시적으로 RESCHEDULE 또는 UNSUPPORTED이면 힌트로 바꾸지 마세요.
 			- 새 일정 생성인지 기존 일정 변경인지 문장만으로 모호하면 힌트가 없을 때는 CLARIFY, 힌트가 CREATE일 때는 CREATE로 분류하세요. CREATE로 분류해도 필수 조건 누락·모순·미지원 조건은 createTask의 기존 검증 경로에 남겨야 합니다.
 			- 원문에 없는 일정 식별자, 날짜·시각, 활동, 조건을 생성하지 마세요. 두 의도가 함께 있거나 서로 모순되면 CREATE로 추측하지 말고 CLARIFY 또는 UNSUPPORTED를 선택하세요.
-			- "내일 영어 공부 두 시간"은 CREATE, "독서 모임 저녁 8시로 해줘"는 힌트가 없으면 CLARIFY·CREATE 힌트면 CREATE, "내일 독서 모임 저녁 8시로 바꿔줘"는 RESCHEDULE입니다.
+			- RESCHEDULE의 target은 기존 확정 일정을 찾는 조건입니다. title은 원문에 나온 기존 일정 이름만 넣고, 없으면 null로 둡니다. target.date와 target.startTime은 기존 일정의 날짜·시각을 명시했을 때만 넣습니다.
+			- RESCHEDULE의 change는 옮길 목적지 조건입니다. change.date와 change.startTime은 새 날짜·시각을 명시했을 때만 넣습니다. "30분 늦춰"처럼 기존 시작 시각에서 앞당기거나 늦추는 요청은 change.relativeMinutes만 사용하며, 늦추기는 양수, 앞당기기는 음수입니다.
+			- 기존 일정 날짜인지 목적지 날짜인지 한 날짜의 역할을 확정할 수 없으면 ambiguousDate에 그 날짜만 넣고 target.date와 change.date는 null로 둡니다. 사용자가 화면에서 의미를 선택합니다. 상대 이동에서는 명백히 기존 일정을 가리키는 날짜만 target.date에 넣습니다. 목적지 날짜와 상대 이동이 한 요청에 함께 있거나 상대 이동에서 날짜 역할이 불명확하면 UNSUPPORTED로 분류하세요.
+			- RESCHEDULE에서 target, change, ambiguousDate는 항상 키를 넣습니다. target과 change의 각 키도 항상 넣고, 원문에 없는 값은 null입니다. createTask는 null입니다.
+			- "내일 있는 독서 모임을 저녁 8시로 바꿔줘"는 target.title=독서 모임, target.date=내일, change.startTime=20:00, change.date=null입니다.
+			- "독서 모임을 내일 저녁 8시로 옮겨줘"는 target.title=독서 모임, target.date=null, change.date=내일, change.startTime=20:00입니다.
+			- "내일 독서 모임 저녁 8시로 바꿔줘"는 RESCHEDULE이고 ambiguousDate=내일입니다. target.date와 change.date를 임의로 채우지 마세요.
+			- "내일 영어 공부 두 시간"은 CREATE, "독서 모임 저녁 8시로 해줘"는 힌트가 없으면 CLARIFY·CREATE 힌트면 CREATE입니다.
 			""".formatted(requestedHint);
 	}
 
@@ -634,13 +721,49 @@ public class OpenAiClient {
 	private Map<String, Object> createScheduleIntentResponseSchema() {
 		Map<String, Object> nullableTask = new LinkedHashMap<>(createParsedTaskResponseSchema());
 		nullableTask.put("type", List.of("object", "null"));
+		Map<String, Object> nullableReschedule = new LinkedHashMap<>(createRescheduleAnalysisSchema());
+		nullableReschedule.put("type", List.of("object", "null"));
 		return Map.of(
 			"type", "object",
 			"additionalProperties", false,
-			"required", List.of("intent", "createTask"),
+			"required", List.of("intent", "createTask", "reschedule"),
 			"properties", Map.of(
 				"intent", Map.of("type", "string", "enum", List.of("CREATE", "RESCHEDULE", "CLARIFY", "UNSUPPORTED")),
-				"createTask", nullableTask
+				"createTask", nullableTask,
+				"reschedule", nullableReschedule
+			)
+		);
+	}
+
+	private Map<String, Object> createRescheduleAnalysisSchema() {
+		Map<String, Object> target = Map.of(
+			"type", "object",
+			"additionalProperties", false,
+			"required", List.of("title", "date", "startTime"),
+			"properties", Map.of(
+				"title", nullableString(),
+				"date", nullableString(),
+				"startTime", nullableString()
+			)
+		);
+		Map<String, Object> change = Map.of(
+			"type", "object",
+			"additionalProperties", false,
+			"required", List.of("date", "startTime", "relativeMinutes"),
+			"properties", Map.of(
+				"date", nullableString(),
+				"startTime", nullableString(),
+				"relativeMinutes", nullableInteger()
+			)
+		);
+		return Map.of(
+			"type", "object",
+			"additionalProperties", false,
+			"required", List.of("target", "change", "ambiguousDate"),
+			"properties", Map.of(
+				"target", target,
+				"change", change,
+				"ambiguousDate", nullableString()
 			)
 		);
 	}

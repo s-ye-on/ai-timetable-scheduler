@@ -122,6 +122,14 @@ public class LlmParsingService {
 		if (response.intent() != ScheduleIntent.CREATE && response.createTask() != null) {
 			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
 		}
+		var reschedule = response.reschedule();
+		if (response.intent() == ScheduleIntent.RESCHEDULE) {
+			if (reschedule == null || reschedule.target() == null || reschedule.change() == null) {
+				throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+			}
+		} else if (reschedule != null) {
+			throw new LlmException(ExceptionCode.INVALID_LLM_PARSE_RESULT);
+		}
 	}
 
 	private ParsedTaskResponse validateAndNormalize(

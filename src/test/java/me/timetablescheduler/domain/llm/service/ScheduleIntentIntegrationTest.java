@@ -13,10 +13,13 @@ import me.timetablescheduler.auth.jwt.JwtTokenService;
 import me.timetablescheduler.domain.calendar.CalendarService;
 import me.timetablescheduler.domain.llm.dto.*;
 import me.timetablescheduler.domain.llm.external.OpenAiClient;
+import me.timetablescheduler.domain.recommendation.Recommendation;
 import me.timetablescheduler.domain.recommendation.RecommendationRepository;
 import me.timetablescheduler.domain.recommendation.type.PreferredTimeRange;
+import me.timetablescheduler.domain.task.Task;
 import me.timetablescheduler.domain.task.TaskRepository;
 import me.timetablescheduler.domain.task.type.TaskCategory;
+import me.timetablescheduler.domain.task.type.TaskPriority;
 import me.timetablescheduler.domain.user.User;
 import me.timetablescheduler.domain.user.UserRepository;
 import me.timetablescheduler.global.exception.ExceptionCode;
@@ -76,12 +79,63 @@ class ScheduleIntentIntegrationTest {
     @EnumSource(value = ScheduleIntent.class, names = {"RESCHEDULE", "CLARIFY", "UNSUPPORTED"})
     void 생성_외_의도는_한번_분석하고_할일과_추천과_캘린더를_변경하지_않는다(ScheduleIntent intent) throws Exception {
         String source = "내일 독서 모임 저녁 8시로 바꿔줘";
-        when(client.parseScheduleIntent(eq(source), any(), isNull())).thenReturn(new ScheduleIntentResponse(intent, null));
+        when(client.parseScheduleIntent(eq(source), any(), isNull())).thenReturn(생성외_분석(intent));
         요청(Map.of("message", source, "durationOverrideMinutes", 180))
             .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value(intent.name()))
             .andExpect(jsonPath("$.task").doesNotExist());
         저장_없음();
         verify(client, only()).parseScheduleIntent(source, LocalDate.of(2026, 10, 19), null);
+    }
+
+    @Test
+    void 날짜_역할을_선택해_재검색해도_같은_이름의_일정을_다시_분석하거나_변경하지_않는다() throws Exception {
+        String source = "내일 독서 모임 저녁 8시로 바꿔줘";
+        LocalDateTime first = LocalDateTime.of(2026, 10, 20, 17, 0);
+        LocalDateTime second = first.plusDays(3);
+        Task firstTask = 확정_일정(first);
+        Task secondTask = 확정_일정(second);
+        User other = users.save(new User("다른 사용자", "peer-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com", "test-only-hash"));
+        Task otherTask = 확정_일정(other, first);
+        when(client.parseScheduleIntent(eq(source), any(), isNull()))
+            .thenReturn(생성외_분석(ScheduleIntent.RESCHEDULE));
+
+        요청(Map.of("message", source, "durationOverrideMinutes", 60))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.kind").value("RESCHEDULE"))
+            .andExpect(jsonPath("$.reschedule.ambiguousDate").value("2026-10-20"))
+            .andExpect(jsonPath("$.reschedule.target.date").isEmpty())
+            .andExpect(jsonPath("$.reschedule.change.date").isEmpty());
+
+        대상_검색(Map.of("title", "독서 모임", "date", "2026-10-20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.candidates[0].taskId").value(firstTask.getId()))
+            .andExpect(jsonPath("$.candidates[0].durationMinutes").value(120));
+
+        대상_검색(Map.of("title", "독서 모임"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(2))
+            .andExpect(jsonPath("$.candidates[0].taskId").value(firstTask.getId()))
+            .andExpect(jsonPath("$.candidates[1].taskId").value(secondTask.getId()));
+
+        assertThat(tasks.findAllByUserIdOrderByCreatedAtDesc(user.getId()))
+            .extracting(Task::getScheduledStartAt)
+            .containsExactlyInAnyOrder(first, second);
+        assertThat(tasks.findById(otherTask.getId())).get().extracting(Task::getScheduledStartAt).isEqualTo(first);
+        assertThat(recommendations.count()).isEqualTo(recommendationCount + 3);
+        verify(client, only()).parseScheduleIntent(source, LocalDate.of(2026, 10, 19), null);
+        verifyNoInteractions(calendar);
+    }
+
+    @Test
+    void 변경_대상_검색은_인증과_제목_또는_날짜가_필요하다() throws Exception {
+        mvc.perform(post("/tasks/reschedule/targets").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"독서 모임\"}"))
+            .andExpect(status().isUnauthorized());
+        대상_검색(Map.of("title", " ", "startTime", "17:00"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(client);
+        저장_없음();
     }
 
     @Test
@@ -108,7 +162,7 @@ class ScheduleIntentIntegrationTest {
     @ParameterizedTest
     @EnumSource(value = ScheduleIntent.class, names = {"RESCHEDULE", "UNSUPPORTED", "CLARIFY"})
     void 신규_선택이_변경과_미지원과_확인필요_응답을_강제_생성으로_바꾸지_않는다(ScheduleIntent intent) throws Exception {
-        when(client.parseScheduleIntent(any(), any(), eq(ScheduleIntent.CREATE))).thenReturn(new ScheduleIntentResponse(intent, null));
+        when(client.parseScheduleIntent(any(), any(), eq(ScheduleIntent.CREATE))).thenReturn(생성외_분석(intent));
         요청(Map.of("message", "회의를 옮겨줘", "requestedOperation", "CREATE"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value(intent.name()));
         저장_없음();
@@ -142,7 +196,7 @@ class ScheduleIntentIntegrationTest {
     @ParameterizedTest
     @EnumSource(value = ScheduleIntent.class, names = {"RESCHEDULE", "CLARIFY", "UNSUPPORTED"})
     void 기존_생성_API로_접근해도_변경이나_미지원_요청은_저장하지_않는다(ScheduleIntent intent) throws Exception {
-        when(client.parseScheduleIntent(any(), any(), isNull())).thenReturn(new ScheduleIntentResponse(intent, null));
+        when(client.parseScheduleIntent(any(), any(), isNull())).thenReturn(생성외_분석(intent));
         mvc.perform(post("/tasks/natural-language").header("Authorization", "Bearer " + jwt.generateAccessToken(user.getEmail()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"독서 모임을 옮겨줘\"}"))
             .andExpect(status().isBadRequest());
@@ -169,6 +223,40 @@ class ScheduleIntentIntegrationTest {
             .andExpect(status().isBadRequest());
         verifyNoInteractions(client);
         저장_없음();
+    }
+
+    private ScheduleIntentResponse 생성외_분석(ScheduleIntent intent) {
+        if (intent == ScheduleIntent.RESCHEDULE) {
+            return new ScheduleIntentResponse(intent, null, new RescheduleAnalysis(
+                new RescheduleAnalysis.Target("독서 모임", null, null),
+                new RescheduleAnalysis.Change(null, LocalTime.of(20, 0), null),
+                LocalDate.of(2026, 10, 20)
+            ));
+        }
+        return new ScheduleIntentResponse(intent, null);
+    }
+
+    private Task 확정_일정(LocalDateTime start) {
+        return 확정_일정(user, start);
+    }
+
+    private Task 확정_일정(User owner, LocalDateTime start) {
+        LocalDateTime end = start.plusHours(2);
+        var task = tasks.save(Task.create(owner, "독서 모임", TaskCategory.APPOINTMENT, 120,
+            null, null, null, null, null, null, TaskPriority.NORMAL, null));
+        var recommendation = Recommendation.create(owner, task, start, end, 1, 80, "검증용");
+        recommendation.select();
+        recommendation.sync("test-event-" + task.getId());
+        task.schedule(start, end);
+        recommendations.save(recommendation);
+        return tasks.save(task);
+    }
+
+    private ResultActions 대상_검색(Map<String, ?> body) throws Exception {
+        return mvc.perform(post("/tasks/reschedule/targets")
+            .header("Authorization", "Bearer " + jwt.generateAccessToken(user.getEmail()))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsString(body)));
     }
 
     private ParsedTaskResponse 초안(String source) {

@@ -139,6 +139,9 @@
 @media(max-width:767px){.planning-ui .candidate.selected{padding:19px}.planning-ui .confirm-bar{padding:20px;align-items:stretch;gap:16px}.planning-ui .confirm-bar .btn{width:100%}.planning-ui .success-card{padding:28px 20px}.planning-ui .success-card h2{font-size:23px}.planning-ui .sync-recovery .btn{width:100%}}
 
 .planning-ui .task-text .reschedule-action { min-height: 44px; }
+.planning-ui .reschedule-targets{display:grid;gap:16px;margin-top:4px;padding:20px;background:white;border:1px solid #d9e1f4;border-radius:14px;box-shadow:0 6px 12px #405fc005}
+.planning-ui .reschedule-target-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.planning-ui .reschedule-target-heading h3{font-size:17px}.planning-ui .reschedule-target-heading p{font-size:13px;color:var(--muted);margin-top:6px}.planning-ui .reschedule-target-warning{padding:10px 12px;border-radius:10px;background:#fff5df;color:#765319;font-size:13px}
+.planning-ui .reschedule-target-list{display:grid;gap:8px;padding:0;border:0;margin:0}.planning-ui .reschedule-target-card{display:flex;align-items:flex-start;gap:12px;min-height:68px;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.planning-ui .reschedule-target-card[data-selected=true]{border-color:var(--primary);background:#f7f9ff}.planning-ui .reschedule-target-card input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--primary);flex:none}.planning-ui .reschedule-target-card span{display:grid;gap:6px;min-width:0}.planning-ui .reschedule-target-card strong{font-size:15px;overflow-wrap:anywhere}.planning-ui .reschedule-target-card small{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}.planning-ui .reschedule-target-actions{display:flex;flex-wrap:wrap;gap:8px}.planning-ui .reschedule-target-actions .btn:last-child{margin-left:auto}.planning-ui .reschedule-target-selected{padding:12px;border-radius:10px;background:var(--mint);color:var(--success);font-size:13px}
 .reschedule-form { display: grid; gap: 16px; }
 .reschedule-form > p, .reschedule-fields > p, .reschedule-actions > p { color: var(--muted); font-size: 14px; }
 .reschedule-form .reschedule-title { color: var(--text); font-size: 17px; overflow-wrap: anywhere; }
@@ -193,5 +196,6 @@
   .reschedule-actions > .btn { width: 100%; min-height: 44px; }
   .planning-ui .reschedule-options .candidate { grid-template-columns: 1fr; }
   .planning-ui .reschedule-options .candidate-side { grid-column: 1; }
+  .planning-ui .reschedule-targets{padding:16px}.planning-ui .reschedule-target-heading{align-items:flex-start}.planning-ui .reschedule-target-heading h3{font-size:16px}.planning-ui .reschedule-target-card{min-height:72px}.planning-ui .reschedule-target-card small{font-size:12px}.planning-ui .reschedule-target-actions .btn{width:100%}.planning-ui .reschedule-target-actions .btn:last-child{margin-left:0}
   .reschedule-form > p, .reschedule-fields > p, .reschedule-actions > p { font-size: 16px; }
 }

@@ -47,6 +47,9 @@ public class TaskService {
 	public TaskResponse.NaturalLanguageSubmit submitNaturalLanguage(Long userId, TaskRequest.NaturalLanguageSubmit request) {
 		var analysis = llmParsingService.parseScheduleIntent(
 			new LlmParseRequest(request.message(), request.selectedMinutes()), request.requestedIntent());
+		if (analysis.intent() == ScheduleIntent.RESCHEDULE) {
+			return new TaskResponse.NaturalLanguageSubmit.Reschedule(analysis.reschedule());
+		}
 		if (analysis.intent() != ScheduleIntent.CREATE) {
 			return new TaskResponse.NaturalLanguageSubmit.Guidance(analysis.intent());
 		}

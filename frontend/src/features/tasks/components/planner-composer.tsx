@@ -3,7 +3,7 @@ import { AppIcon } from '@/app/components/app-icon';
 import { TimetableIcon } from '@/features/timetable/components/timetable-icon';
 import type { TaskReadClient } from '@/features/tasks/task.types';
 import { TaskPlanningApi } from '@/features/tasks/api/task-planning.api';
-import type { NaturalLanguageSubmission } from '@/features/tasks/api/task-planning.api';
+import type { NaturalLanguageSubmission, RescheduleAnalysis, RescheduleTarget, RescheduleTargetCandidate, RescheduleTargets } from '@/features/tasks/api/task-planning.api';
 import { usePlannerAction } from '@/features/tasks/hooks/use-planner-action';
 import { plannerError } from '@/features/tasks/planner-error';
 
@@ -22,14 +22,28 @@ export function PlannerComposer({ client, onTaskCreated, compact = false }: {
   const [durationError, setDurationError] = useState('');
   const [clarifyChoice, setClarifyChoice] = useState<'CREATE' | 'RESCHEDULE' | null>(null);
   const [clarifyCreateAttempted, setClarifyCreateAttempted] = useState(false);
+  const [reschedule, setReschedule] = useState<RescheduleAnalysis | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<RescheduleTargetCandidate | null>(null);
+  const [confirmedTarget, setConfirmedTarget] = useState<RescheduleTargetCandidate | null>(null);
+  const [targetPage, setTargetPage] = useState(0);
   const resultHeading = useRef<HTMLHeadingElement>(null);
-  const action = usePlannerAction<NaturalLanguageSubmission>(); const failure = action.error ? plannerError(action.error, 'analysis') : null;
+  const action = usePlannerAction<NaturalLanguageSubmission>();
+  const targetLookup = usePlannerAction<RescheduleTargets>();
+  const failure = action.error ? plannerError(action.error, 'analysis') : null;
   useEffect(() => {
-    if (action.data && action.data.kind !== 'CREATED') resultHeading.current?.focus();
-  }, [action.data, clarifyChoice]);
+    if ((action.data && action.data.kind !== 'CREATED') || targetLookup.data || targetLookup.error) resultHeading.current?.focus();
+  }, [action.data, clarifyChoice, targetLookup.data, targetLookup.error]);
+  function clearReschedule() {
+    setReschedule(null);
+    setSelectedTarget(null);
+    setConfirmedTarget(null);
+    setTargetPage(0);
+    targetLookup.discardReadOnlyRequest();
+  }
   function resetResult() {
     setClarifyChoice(null);
     setClarifyCreateAttempted(false);
+    clearReschedule();
     action.invalidate();
   }
   function change(value: string) { setMessage(value); setValidation(''); resetResult(); }
@@ -46,9 +60,32 @@ export function PlannerComposer({ client, onTaskCreated, compact = false }: {
   function submit(requestedOperation?: 'CREATE') {
     const minutes = durationChoice === 'custom' ? customDuration.hours * 60 + customDuration.minutes : durationChoice;
     if (requestedOperation === 'CREATE') setClarifyCreateAttempted(true);
+    clearReschedule();
     void action.run(() => api.submit(message, minutes ?? undefined, requestedOperation), (result) => {
       if (result.kind === 'CREATED') onTaskCreated(result.task.id);
+      if (result.kind === 'RESCHEDULE') {
+        setReschedule(result.reschedule);
+        if (!result.reschedule.ambiguousDate) searchTargets(result.reschedule.target);
+      }
     });
+  }
+  function searchTargets(target: RescheduleTarget, page = 0) {
+    if (!target.title && !target.date) return;
+    setSelectedTarget(null);
+    setConfirmedTarget(null);
+    setTargetPage(page);
+    void targetLookup.run(() => api.findRescheduleTargets(target, page));
+  }
+  function resolveAmbiguousDate(role: 'target' | 'change') {
+    if (!reschedule?.ambiguousDate) return;
+    const resolved = {
+      ...reschedule,
+      target: { ...reschedule.target, date: role === 'target' ? reschedule.ambiguousDate : null },
+      change: { ...reschedule.change, date: role === 'change' ? reschedule.ambiguousDate : null },
+      ambiguousDate: null,
+    };
+    setReschedule(resolved);
+    searchTargets(resolved.target);
   }
   function analyze(event: React.FormEvent) {
     event.preventDefault();
@@ -110,7 +147,13 @@ export function PlannerComposer({ client, onTaskCreated, compact = false }: {
     </form>
     {action.pending && <p role="status">일정 요청을 분석하고 있어요.</p>}
     {failure && <div className="notice error" role="alert"><div><strong>{failure.title}</strong><p>{failure.message}</p>{failure.uncertain && <a className="link-btn" href="/#planner">저장한 할 일 확인하기</a>}</div></div>}
-    {action.data?.kind === 'RESCHEDULE' && <RescheduleGuidance compact={compact} headingRef={resultHeading} />}
+    {action.data?.kind === 'RESCHEDULE' && reschedule && <RescheduleTargetFlow
+      analysis={reschedule} result={targetLookup.data} pending={targetLookup.pending} failed={!!targetLookup.error}
+      selected={selectedTarget} confirmed={confirmedTarget} page={targetPage} compact={compact} headingRef={resultHeading}
+      onResolveDate={resolveAmbiguousDate} onRetry={() => searchTargets(reschedule.target, targetPage)} onSelect={(candidate) => { setSelectedTarget(candidate); setConfirmedTarget(null); }}
+      onConfirm={(candidate) => { setSelectedTarget(candidate); setConfirmedTarget(candidate); }} onPage={(page) => searchTargets(reschedule.target, page)}
+      onEdit={() => document.getElementById('natural-message')?.focus()}
+    />}
     {action.data?.kind === 'CLARIFY' && (clarifyChoice === 'RESCHEDULE'
       ? <RescheduleGuidance compact={compact} headingRef={resultHeading} />
       : clarifyCreateAttempted
@@ -125,6 +168,88 @@ function RescheduleGuidance({ compact, headingRef }: { compact: boolean; heading
   return <div className="notice planner-intent-guidance" role="status"><div><strong ref={headingRef} tabIndex={-1}>기존 일정의 시간을 변경하려는 요청으로 이해했어요</strong><p>확정된 일정에서 변경할 일정을 선택해 주세요. 기존 소요 시간은 그대로 유지돼요.</p><div className="actions">{compact
     ? <button type="button" className="btn btn-primary" onClick={() => focusConfirmedSchedules()}>확정된 일정 보기</button>
     : <a className="btn btn-primary" href="/#home">확정된 일정 보기</a>}</div></div></div>;
+}
+
+function RescheduleTargetFlow({ analysis, result, pending, failed, selected, confirmed, page, compact, headingRef, onResolveDate, onRetry, onSelect, onConfirm, onPage, onEdit }: {
+  analysis: RescheduleAnalysis; result: RescheduleTargets | null; pending: boolean; failed: boolean;
+  selected: RescheduleTargetCandidate | null; confirmed: RescheduleTargetCandidate | null; page: number; compact: boolean; headingRef: React.RefObject<HTMLHeadingElement | null>;
+  onResolveDate: (role: 'target' | 'change') => void; onRetry: () => void; onSelect: (candidate: RescheduleTargetCandidate) => void;
+  onConfirm: (candidate: RescheduleTargetCandidate) => void; onPage: (page: number) => void; onEdit: () => void;
+}) {
+  if (analysis.ambiguousDate) return <div className="notice planner-intent-guidance" role="status"><div>
+    <strong ref={headingRef} tabIndex={-1}>‘{formatDate(analysis.ambiguousDate)}’은 어떤 날짜인가요?</strong>
+    <p>요청하신 새 시간은 {changeSummary(analysis.change)}이에요.</p>
+    <div className="actions">
+      <button type="button" className="btn btn-secondary" onClick={() => onResolveDate('target')}>그날 예정된 {analysis.target.title ?? '일정'}을 변경할래요</button>
+      <button type="button" className="btn btn-primary" onClick={() => onResolveDate('change')}>{analysis.target.title ?? '일정'}을 그날로 옮길래요</button>
+    </div>
+  </div></div>;
+  if (!analysis.target.title && !analysis.target.date) return <RescheduleGuidance compact={compact} headingRef={headingRef} />;
+  if (pending) return <p role="status">변경할 일정을 찾고 있어요.</p>;
+  if (failed) return <div className="notice error planner-intent-guidance" role="alert"><div>
+    <strong ref={headingRef} tabIndex={-1}>변경할 일정을 불러오지 못했어요</strong><p>분석 결과는 유지했어요. 다시 찾아볼 수 있어요.</p>
+    <div className="actions"><button type="button" className="btn btn-secondary" onClick={onRetry}>일정 다시 찾기</button></div>
+  </div></div>;
+  if (!result) return null;
+  if (result.candidates.length === 0) return <div className="notice planner-intent-guidance" role="status"><div>
+    <strong ref={headingRef} tabIndex={-1}>{page > 0 ? '더 이상 표시할 일정이 없어요' : result.hasPendingChange ? '확인 중인 일정 변경이나 취소가 있어요' : '변경할 일정을 찾지 못했어요'}</strong><p>{page > 0 ? '앞에서 확인한 일정 목록으로 돌아가 다시 선택할 수 있어요.' : result.hasPendingChange ? '확정된 일정에서 기존 처리 결과를 먼저 확인해 주세요.' : `${targetSummary(analysis.target)} 조건에 맞는 변경 가능한 확정 일정을 찾지 못했어요.`}</p>
+    <div className="actions">{page > 0 && <button type="button" className="btn btn-secondary" onClick={() => onPage(page - 1)}>이전 일정 보기</button>}<button type="button" className="btn btn-secondary" onClick={onEdit}>입력 수정하기</button>{compact
+      ? <button type="button" className="btn btn-primary" onClick={focusConfirmedSchedules}>확정된 일정 보기</button>
+      : <a className="btn btn-primary" href="/#home">확정된 일정 보기</a>}</div>
+  </div></div>;
+  const onlyCandidate = result.candidates.length === 1 ? result.candidates[0] : null;
+  return <section className="reschedule-targets" aria-labelledby="reschedule-targets-title">
+    <div className="reschedule-target-heading"><div><h3 id="reschedule-targets-title" ref={headingRef} tabIndex={-1}>변경할 일정을 선택해 주세요</h3><p>요청하신 변경 내용은 {changeSummary(analysis.change)}이에요. 현재 소요 시간은 그대로 유지돼요.</p></div><span className="badge">{result.total}개</span></div>
+    {result.hasPendingChange && <p className="reschedule-target-warning" role="status">확인 중인 일정 변경이나 취소가 있어요. 아래 일정은 별도로 선택할 수 있어요.</p>}
+    {onlyCandidate ? <div className="reschedule-target-list"><div className="reschedule-target-card">
+      <span><strong>{onlyCandidate.title}</strong><small>{formatCandidateRange(onlyCandidate)} · {onlyCandidate.durationMinutes}분</small></span>
+    </div></div> : <fieldset className="reschedule-target-list"><legend className="sr-only">변경할 일정</legend>
+      {result.candidates.map((candidate) => <label key={candidate.taskId} className="reschedule-target-card" data-selected={selected?.taskId === candidate.taskId}>
+        <input type="radio" name="reschedule-target" value={candidate.taskId} checked={selected?.taskId === candidate.taskId} onChange={() => onSelect(candidate)} />
+        <span><strong>{candidate.title}</strong><small>{formatCandidateRange(candidate)} · {candidate.durationMinutes}분</small></span>
+      </label>)}
+    </fieldset>}
+    <div className="reschedule-target-actions">
+      {page > 0 && <button type="button" className="btn btn-secondary" onClick={() => onPage(page - 1)}>이전 일정 보기</button>}
+      {(page + 1) * 5 < result.total && <button type="button" className="btn btn-secondary" onClick={() => onPage(page + 1)}>다음 일정 더 보기</button>}
+      <button type="button" className="btn btn-primary" disabled={!onlyCandidate && !selected} aria-describedby="reschedule-target-selection-help" onClick={() => {
+        const candidate = onlyCandidate ?? selected;
+        if (candidate) onConfirm(candidate);
+      }}>이 일정 선택</button>
+    </div>
+    <p id="reschedule-target-selection-help" className="small">일정을 선택해도 시간은 바뀌지 않아요.</p>
+    {confirmed && <div className="reschedule-target-selected" role="status"><strong>{confirmed.title}</strong> 일정을 선택했어요. {formatDateTime(confirmed.currentStartAt)} 일정은 아직 변경되지 않았어요.</div>}
+  </section>;
+}
+
+function targetSummary(target: RescheduleTarget) {
+  return [target.title && `‘${target.title}’`, target.date && formatDate(target.date), target.startTime && formatTime(target.startTime)].filter(Boolean).join(' ');
+}
+
+function changeSummary(change: RescheduleAnalysis['change']) {
+  if (change.relativeMinutes !== null) return `기존 시작 시간에서 ${Math.abs(change.relativeMinutes)}분 ${change.relativeMinutes > 0 ? '늦게' : '일찍'}`;
+  return [change.date && formatDate(change.date), change.startTime && formatTime(change.startTime)].filter(Boolean).join(' ') || '새 시간 확인 필요';
+}
+
+function formatDate(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 (${['일', '월', '화', '수', '목', '금', '토'][date.getDay()]})`;
+}
+
+function formatTime(value: string) {
+  const [hourText, minute] = value.slice(0, 5).split(':'); const hour = Number(hourText);
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${minute}`;
+}
+
+function formatDateTime(value: string) {
+  const [date, time] = value.split('T');
+  return `${formatDate(date)} ${formatTime(time)}`;
+}
+
+function formatCandidateRange(candidate: RescheduleTargetCandidate) {
+  const startDate = candidate.currentStartAt.slice(0, 10);
+  const endDate = candidate.currentEndAt.slice(0, 10);
+  return `${formatDateTime(candidate.currentStartAt)} ~ ${startDate === endDate ? formatTime(candidate.currentEndAt) : formatDateTime(candidate.currentEndAt)}`;
 }
 
 function focusConfirmedSchedules() {
