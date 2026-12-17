@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import type { TaskRead, RecommendationRead } from '@/features/tasks/task.types';
 import type { TaskReadApi, RescheduleOutcome, RescheduleOption, RescheduleScope } from '@/features/tasks/api/task-read.api';
 import { currentSync } from '@/features/tasks/api/task-read.api';
-import { localDateTimeKey, seoulToday, taskDateLabel, taskTimeLabel, validLocalDateTime } from '@/features/tasks/task-time';
+import { localDateTimeKey, seoulToday, shiftLocalMinutes, taskDateLabel, taskTimeLabel, validLocalDateTime } from '@/features/tasks/task-time';
 import { TimetableDialog } from '@/features/timetable/components/timetable-dialog';
 
 const QUICK_SHIFTS = [
@@ -11,12 +11,6 @@ const QUICK_SHIFTS = [
   { minutes: 30, label: '30분 늦추기' },
   { minutes: 60, label: '1시간 늦추기' },
 ];
-
-function shiftMinutes(value: string, minutes: number) {
-  const date = new Date(`${value.slice(0, 16)}:00Z`);
-  date.setUTCMinutes(date.getUTCMinutes() + minutes);
-  return date.toISOString().slice(0, 16);
-}
 
 function timeRange(start: string, end: string) {
   const endDate = start.slice(0, 10) === end.slice(0, 10) ? '' : `${taskDateLabel(end)} `;
@@ -75,7 +69,11 @@ export function TaskRescheduleAction({ task, sync, api, onChanged, onRefresh }: 
   </>;
 }
 
-function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt, onClose, fallbackFocus, onChanged }: {
+export type NaturalRescheduleDraft = {
+  startAt: string | null;
+};
+
+export function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt, onClose, fallbackFocus, onChanged, naturalDraft }: {
   task: TaskRead;
   sync: RecommendationRead;
   api: TaskReadApi;
@@ -85,8 +83,10 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
   onClose: () => void;
   fallbackFocus: () => void;
   onChanged: () => void;
+  naturalDraft?: NaturalRescheduleDraft;
 }) {
-  const initial = (sync.pendingRescheduleStartAt ?? currentStart).slice(0, 16);
+  const natural = naturalDraft !== undefined;
+  const initial = (sync.pendingRescheduleStartAt ?? naturalDraft?.startAt ?? currentStart).slice(0, 16);
   const [date, setDate] = useState(initial.slice(0, 10));
   const [time, setTime] = useState(initial.slice(11));
   const [revision, setRevision] = useState(sync.scheduleRevision ?? null);
@@ -100,9 +100,13 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
   const [options, setOptions] = useState<RescheduleOption[] | null>(null);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [editingNaturalTime, setEditingNaturalTime] = useState(natural && naturalDraft.startAt === null);
+  const [awaitingNaturalResult, setAwaitingNaturalResult] = useState(false);
   const searchRequest = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
   const alive = useRef(false);
+  const selectedRevision = useRef(sync.scheduleRevision ?? null);
+  const naturalDateInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -110,18 +114,22 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
       searchRequest.current?.abort();
     };
   }, []);
+  useEffect(() => {
+    if (natural && editingNaturalTime && !pending) naturalDateInput.current?.focus();
+  }, [editingNaturalTime, natural, pending]);
   const draft = `${date}T${time}`;
   const valid = validLocalDateTime(draft);
-  const end = valid ? shiftMinutes(draft, task.durationMinutes) : null;
+  const end = valid ? shiftLocalMinutes(draft, task.durationMinutes) : null;
   const unchanged = draft === currentStart.slice(0, 16);
   const past = valid && new Date(`${draft}:00+09:00`).getTime() <= Date.now();
-  const canSubmit = !busy && valid && !unchanged && !past && (mode === 'direct' || selectedOption === draft);
+  const canSubmit = !busy && valid && !unchanged && !past && (natural || mode === 'direct' || selectedOption === draft);
 
   function applyOutcome(outcome: RescheduleOutcome) {
     if (outcome === 'CHANGED') {
       onChanged();
       return;
     }
+    setAwaitingNaturalResult(false);
     if (outcome === 'UNCHANGED') {
       setPending(false);
       setCanRetry(false);
@@ -137,28 +145,49 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
         : '변경 결과를 아직 확인하지 못했어요. Google Calendar와 연결 상태를 확인해 주세요.');
   }
 
-  async function reloadAttempt(keepEditing = false, knownOutcome?: RescheduleOutcome) {
+  async function reloadAttempt(keepEditing = false, knownOutcome?: RescheduleOutcome, keepChecking = false) {
     const [latest, history] = await Promise.all([api.read(task.id), api.history(task.id)]);
     if (!alive.current) return;
-    if (latest.status === 'SCHEDULED' && latest.scheduledStartAt?.slice(0, 16) === draft) {
+    if (latest.status === 'SCHEDULED'
+      && latest.scheduledStartAt?.slice(0, 16) === draft
+      && latest.scheduledEndAt?.slice(0, 16) === end?.slice(0, 16)) {
       onChanged();
       return;
     }
     const state = currentSync(latest, history);
+    const sameSnapshot = latest.status === 'SCHEDULED' && latest.scheduledStartAt && latest.scheduledEndAt
+      && localDateTimeKey(latest.scheduledStartAt) === localDateTimeKey(currentStart)
+      && localDateTimeKey(latest.scheduledEndAt) === localDateTimeKey(currentEnd)
+      && latest.durationMinutes === task.durationMinutes;
+    const samePendingTarget = state?.pendingRescheduleStartAt?.slice(0, 16) === draft;
+    if (natural && state?.pendingRescheduleStartAt
+      && (!sameSnapshot || !samePendingTarget || state.scheduleRevision === selectedRevision.current)) {
+      setPending(false);
+      setCanRetry(false);
+      setAwaitingNaturalResult(false);
+      setNotice('다른 일정 변경 요청을 확인하고 있어요. 현재 일정을 다시 확인한 뒤 다시 선택해 주세요.');
+      return;
+    }
     setCanRetry(false);
     setRevision(state?.scheduleRevision ?? null);
     if (state?.pendingRescheduleStartAt) {
-      const sameTarget = state.pendingRescheduleStartAt.slice(0, 16) === draft;
       const target = state.pendingRescheduleStartAt.slice(0, 16);
       setDate(target.slice(0, 10));
       setTime(target.slice(11));
       setPending(true);
-      if (knownOutcome && sameTarget) applyOutcome(knownOutcome);
+      setAwaitingNaturalResult(false);
+      if (knownOutcome && samePendingTarget) applyOutcome(knownOutcome);
       else setNotice('변경 결과를 아직 확인하지 못했어요. 상태를 다시 확인해 주세요.');
+      return state.scheduleRevision ?? null;
     } else {
-      setPending(false);
-      if (!keepEditing || !state || latest.scheduledStartAt?.slice(0, 16) !== currentStart.slice(0, 16)) {
-        setNotice('확인 중인 요청이 없어요. 닫고 현재 일정을 확인해 주세요.');
+      setPending(keepChecking);
+      setAwaitingNaturalResult(keepChecking);
+      if (!keepEditing || !state || (natural
+        ? !sameSnapshot || state.status !== 'SYNCED' || (state.scheduleRevision ?? null) !== selectedRevision.current
+        : latest.scheduledStartAt?.slice(0, 16) !== currentStart.slice(0, 16))) {
+        setNotice(keepChecking
+          ? '변경 결과를 아직 확인하지 못했어요. 연결이 되면 다시 확인해 주세요.'
+          : '확인 중인 요청이 없어요. 닫고 현재 일정을 확인해 주세요.');
       }
     }
   }
@@ -171,11 +200,18 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
     setError('');
     setNotice('');
     try {
+      let recoveryRevision = revision;
+      if (action === 'check' && awaitingNaturalResult) {
+        recoveryRevision = await reloadAttempt(false, undefined, true) ?? null;
+        if (!recoveryRevision || !alive.current) return;
+      }
       const outcome = action === 'move'
-        ? await api.reschedule(task.id, draft, revision, mode === 'options' ? scope : undefined)
-        : revision ? await api.resolveReschedule(task.id, revision, action) : null;
+        ? await api.reschedule(task.id, draft, natural ? selectedRevision.current : revision, mode === 'options' ? scope : undefined)
+        : recoveryRevision ? await api.resolveReschedule(task.id, recoveryRevision, action) : null;
       if (outcome && alive.current) applyOutcome(outcome);
-      if (!outcome || action === 'move' && outcome !== 'CHANGED' && outcome !== 'UNCHANGED') await reloadAttempt(false, outcome ?? undefined);
+      if (!outcome || action === 'move' && outcome !== 'CHANGED' && outcome !== 'UNCHANGED') {
+        await reloadAttempt(false, outcome ?? undefined, natural && (action === 'move' || action === 'check'));
+      }
     } catch (failure) {
       if (!alive.current) return;
       const message = failureNotice(failure);
@@ -183,7 +219,7 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
       try {
         const code = (failure as { code?: string } | null)?.code;
         const canEdit = action === 'move' && (code === 'TASK_RESCHEDULE_CONFLICT' || code === 'TASK_RESCHEDULE_CONDITIONS');
-        await reloadAttempt(canEdit);
+        await reloadAttempt(canEdit, undefined, natural && action === 'move' && !message);
         if (alive.current && canEdit && mode === 'options') {
           setOptions(null);
           setSelectedOption(null);
@@ -192,6 +228,7 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
         if (!alive.current) return;
         setPending(true);
         setCanRetry(false);
+        setAwaitingNaturalResult(natural && (action === 'move' || action === 'check'));
         setNotice('변경 결과를 확인하지 못했어요. 연결이 되면 다시 확인해 주세요.');
       }
     } finally {
@@ -202,6 +239,7 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (natural) return;
     if (!pending && canSubmit && !notice) void run('move');
   }
 
@@ -213,7 +251,7 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
 
   function adjust(minutes: number) {
     if (!valid) return;
-    const next = shiftMinutes(draft, minutes);
+    const next = shiftLocalMinutes(draft, minutes);
     choose(next.slice(0, 10), next.slice(11));
   }
 
@@ -274,14 +312,33 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
     }
   }
 
-  return <TimetableDialog title="언제로 옮길까요?" busy={busy} onClose={onClose} fallbackFocus={fallbackFocus}>
+  return <TimetableDialog title={natural ? '일정 변경 내용을 확인해 주세요' : '언제로 옮길까요?'} busy={busy} onClose={onClose} fallbackFocus={fallbackFocus}>
     <form className="reschedule-form" onSubmit={submit} aria-busy={busy}>
       <p className="reschedule-title"><strong>{task.title}</strong> <span>· {task.durationMinutes}분</span></p>
       <dl className="reschedule-summary">
         <div><dt>현재 일정</dt><dd>{timeRange(currentStart, currentEnd)}</dd></div>
-        {end && (mode === 'direct' || selectedOption || pending) && <div><dt>변경할 일정</dt><dd>{timeRange(draft, end)}</dd></div>}
+        {end && (natural ? naturalDraft.startAt !== null || !unchanged : mode === 'direct' || selectedOption || pending)
+          && <div className={natural ? "reschedule-destination" : undefined}><dt>변경할 일정</dt><dd>{timeRange(draft, end)}</dd></div>}
       </dl>
-      {!pending && !notice && <>
+      {natural && !pending && !notice && <>
+        {naturalDraft.startAt === null && <p>새 날짜와 시작 시간을 골라 주세요.</p>}
+        <p>기존 소요 시간 {task.durationMinutes}분을 유지해요.</p>
+        {(task.dateRequired !== false && (task.preferredDate || task.preferredDayOfWeek) || task.timeRequired === true)
+          && <p>이번 변경에는 새로 고른 날짜와 시작 시간을 적용해요.</p>}
+        {!editingNaturalTime && <button type="button" className="btn btn-secondary" disabled={busy}
+          onClick={() => setEditingNaturalTime(true)}>시간 직접 수정</button>}
+        {editingNaturalTime && <fieldset className="reschedule-fields" disabled={busy}>
+          <legend>변경할 날짜와 시작 시간</legend>
+          <div className="reschedule-inputs">
+            <label className="field">날짜<input ref={naturalDateInput} type="date" min={seoulToday(new Date())} value={date} required
+              onChange={(event) => choose(event.target.value, time)} /></label>
+            <label className="field">시작 시간<input type="time" value={time} required
+              onChange={(event) => choose(date, event.target.value)} /></label>
+          </div>
+        </fieldset>}
+        {past && <p role="status">현재보다 늦은 시작 시간을 골라 주세요.</p>}
+      </>}
+      {!natural && !pending && !notice && <>
         <div className="reschedule-quick" role="group" aria-label="시간 변경 방식">
           <button type="button" className={`btn ${mode === 'direct' ? 'btn-primary' : 'btn-secondary'}`}
             aria-pressed={mode === 'direct'} disabled={busy} onClick={() => switchMode('direct')}>직접 변경</button>
@@ -357,6 +414,11 @@ function RescheduleDialog({ task, sync, api, currentStart, currentEnd, onAttempt
           {canRetry && <>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run('retry')}>같은 시간으로 다시 시도</button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run('keep')}>기존 시간 유지</button>
+          </>}
+        </> : natural ? <>
+          {!notice && <><p>최종 확인하면 Google Calendar에도 같은 시간으로 반영돼요.</p>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>돌아가기</button>
+            <button type="button" className="btn btn-primary" disabled={!canSubmit} onClick={() => void run('move')}>이 시간으로 변경</button>
           </>}
         </> : <>
           {!notice && <><p>{mode === 'options' && !selectedOption

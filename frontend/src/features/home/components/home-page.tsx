@@ -39,7 +39,7 @@ export function HomePage({ client, profile, onTaskCreated }: {
   return <div className="home-page planning-ui"><div className="page-heading"><div className="home-greeting"><span className="greeting-dot" aria-hidden="true" /><div>
     <h1>{profile.name}님, 오늘도 나답게.</h1><p>수업도, 하고 싶은 일도. 나에게 맞는 속도로 계획해요.</p></div></div><time className="date-label" dateTime={seoulToday(now)}><AppIcon name="timetable" />{date}</time></div>
     <div className={`home-planning${weekly ? ' show-week' : ''}`}>
-      <PlannerComposer compact client={client} onTaskCreated={onTaskCreated} />
+      <PlannerComposer compact client={client} onTaskCreated={onTaskCreated} onScheduleRefresh={scheduled.refresh} />
       <HomeSchedule today={seoulToday(now)} slots={slots}
         scheduled={{ ...scheduled, data: scheduled.data?.tasks ?? null }} onClass={setDetailId}
         weekly={weekly} onWeekly={setWeekly} />

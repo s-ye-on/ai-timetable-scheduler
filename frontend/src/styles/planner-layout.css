@@ -148,6 +148,7 @@
 .reschedule-summary { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
 .reschedule-summary dt { font-size: 13px; color: var(--muted); }
 .reschedule-summary dd { margin: 3px 0 0; font-weight: 600; }
+.reschedule-summary .reschedule-destination dd { color: var(--blue-ink); }
 .reschedule-fields { display: grid; gap: 10px; min-width: 0; padding: 0; border: 0; }
 .reschedule-fields legend { margin-bottom: 8px; font-weight: 600; }
 .reschedule-quick, .reschedule-actions { display: flex; flex-wrap: wrap; gap: 8px; }
