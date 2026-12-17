@@ -118,13 +118,42 @@ it('시간_변경_의도는_새_Task를_저장하거나_자동_추천하지_않�
   await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '내일 독서 모임 저녁 8시로 바꿔줘');
   await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
   expect(await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' })).toBeVisible();
-  expect(screen.getByText(/120분/)).toBeVisible();
+  expect(screen.getByText('10월 26일 (월) 오후 7:00 ~ 오후 9:00 · 120분')).toBeVisible();
   expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '변경 내용 확인' }));
   expect(await screen.findByRole('dialog')).toBeVisible();
   expect(fixture.transport.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
     .toEqual(['/tasks/natural-language/submit', '/tasks/reschedule/targets']);
   expect(screen.queryByRole('region', { name: '알고리즘 공부' })).not.toBeInTheDocument();
+});
+
+it.each([
+  {
+    name: '정오를_지나는_변경_후보의_시작과_종료를_표시한다',
+    currentStartAt: '2026-10-26T11:30:00',
+    currentEndAt: '2026-10-26T12:30:00',
+    expected: '10월 26일 (월) 오전 11:30 ~ 오후 12:30 · 60분',
+  },
+  {
+    name: '자정을_지나는_변경_후보의_시작과_종료를_표시한다',
+    currentStartAt: '2026-10-26T23:30:00',
+    currentEndAt: '2026-10-27T00:30:00',
+    expected: '10월 26일 (월) 오후 11:30 ~ 10월 27일 (화) 오전 12:30 · 60분',
+  },
+])('$name', async ({ currentStartAt, currentEndAt, expected }) => {
+  const fixture = planningFixture();
+  const original = fixture.transport.getMockImplementation()!;
+  const candidate = { ...rescheduleTarget, currentStartAt, currentEndAt, durationMinutes: 60 };
+  fixture.transport.mockImplementation((path, options) => path === '/tasks/natural-language/submit'
+    ? Promise.resolve(fixtureJson(rescheduleResponse))
+    : path === '/tasks/reschedule/targets' ? Promise.resolve(fixtureJson({ candidates: [candidate], total: 1, hasPendingChange: false }))
+      : original(path, options));
+  mount(fixture);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('어떤 일정을 계획하고 있나요?'), '독서 모임 저녁 8시로 바꿔줘');
+  await user.click(screen.getByRole('button', { name: '추천 시간 찾기' }));
+
+  expect(await screen.findByText(expected)).toBeVisible();
 });
 
 it('홈의_검색_결과가_없으면_확정된_일정_목록으로_이동하고_포커스를_옮긴다', async () => {
@@ -200,6 +229,8 @@ it('동명_일정은_명시적으로_선택하고_선택만으로_시간_변경_
   await screen.findByRole('heading', { name: '변경할 일정을 선택해 주세요' });
   const radios = screen.getAllByRole('radio', { name: /독서 모임/ });
   expect(radios).toHaveLength(2); expect(radios.every((radio) => !radio.hasAttribute('checked'))).toBe(true);
+  expect(within(radios[0].closest('label')!).getByText('10월 26일 (월) 오후 7:00 ~ 오후 9:00 · 120분')).toBeVisible();
+  expect(within(radios[1].closest('label')!).getByText('10월 27일 (화) 오후 2:00 ~ 오후 3:00 · 60분')).toBeVisible();
   await user.click(radios[1]);
   expect(radios[1]).toBeChecked();
   await user.click(screen.getByRole('button', { name: '변경 내용 확인' }));

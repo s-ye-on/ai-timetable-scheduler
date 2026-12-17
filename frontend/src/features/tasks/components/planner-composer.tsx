@@ -342,8 +342,9 @@ function formatDateTime(value: string) {
 
 function formatCandidateRange(candidate: RescheduleTargetCandidate) {
   const startDate = candidate.currentStartAt.slice(0, 10);
-  const endDate = candidate.currentEndAt.slice(0, 10);
-  return `${formatDateTime(candidate.currentStartAt)} ~ ${startDate === endDate ? formatTime(candidate.currentEndAt) : formatDateTime(candidate.currentEndAt)}`;
+  const [endDate, endTime] = candidate.currentEndAt.split('T');
+  const formattedEnd = startDate === endDate ? formatTime(endTime) : formatDateTime(candidate.currentEndAt);
+  return `${formatDateTime(candidate.currentStartAt)} ~ ${formattedEnd}`;
 }
 
 function focusConfirmedSchedules() {
