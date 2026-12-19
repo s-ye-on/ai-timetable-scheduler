@@ -23,6 +23,7 @@ public enum ExceptionCode {
 	INVALID_RECOMMENDATION_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "현재 추천 후보 상태에서는 요청한 상태 변경을 할 수 없습니다."),
 	INVALID_TIMETABLE_SLOT(HttpStatus.BAD_REQUEST, "시간표 입력값이 올바르지 않습니다."),
 	INVALID_TIMETABLE_SLOT_TIME(HttpStatus.BAD_REQUEST, "시간표 시작 시간은 종료 시간보다 빨라야 합니다."),
+	INVALID_CALENDAR_WEEK(HttpStatus.BAD_REQUEST, "조회할 주의 월요일을 지정해주세요."),
 	GOOGLE_CALENDAR_NOT_CONNECTED(HttpStatus.BAD_REQUEST, "Google Calendar가 연결되어 있지 않습니다."),
 	INVALID_GOOGLE_OAUTH_STATE(HttpStatus.BAD_REQUEST, "Google Calendar 연결 요청이 유효하지 않거나 만료되었습니다. 연결을 다시 시작해주세요."),
 	GOOGLE_OAUTH_AUTHORIZATION_FAILED(HttpStatus.BAD_REQUEST, "Google Calendar 연결이 완료되지 않았습니다. 연결을 다시 시작해주세요."),
@@ -81,6 +82,8 @@ public enum ExceptionCode {
 	GOOGLE_OAUTH_CONFIGURATION_INVALID(HttpStatus.SERVICE_UNAVAILABLE, "Google Calendar OAuth 설정이 올바르지 않습니다. 서버 설정을 확인해주세요."),
 
 	// 502 외부 서비스 연동 실패
+	GOOGLE_CALENDAR_LIST_FAILED(HttpStatus.BAD_GATEWAY, "Google Calendar 일정 목록을 불러오지 못했습니다."),
+	GOOGLE_CALENDAR_REAUTH_REQUIRED(HttpStatus.BAD_GATEWAY, "Google Calendar 접근 권한을 다시 확인해주세요."),
 	GOOGLE_CALENDAR_EVENT_LOOKUP_FAILED(HttpStatus.BAD_GATEWAY, "Google Calendar 이벤트 상태를 확인하지 못했습니다. 같은 후보로 다시 시도해주세요."),
 	OPENAI_API_FAILED(HttpStatus.BAD_GATEWAY, "AI 분석 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해주세요."),
 	GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED(HttpStatus.BAD_GATEWAY, "Google OAuth 토큰 교환에 실패했습니다."),

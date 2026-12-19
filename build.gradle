@@ -69,8 +69,8 @@ tasks.register('llmEval', Test) {
     outputs.doNotCacheIf('실제 API 평가 결과를 빌드 캐시로 재사용하지 않는다') { true }
     doFirst {
         if (providers.gradleProperty('runLlmEval').getOrElse('false') != 'true'
-            || System.getenv('LLM_EVAL_ALLOW_API') != 'true'
-            || !System.getenv('OPENAI_API_KEY')?.trim()) {
+                || System.getenv('LLM_EVAL_ALLOW_API') != 'true'
+                || !System.getenv('OPENAI_API_KEY')?.trim()) {
             throw new GradleException('실제 평가는 -PrunLlmEval=true, LLM_EVAL_ALLOW_API=true, OPENAI_API_KEY가 모두 필요합니다.')
         }
         if (!(providers.gradleProperty('evalRepeats').getOrElse('1') in ['1', '3'])) {

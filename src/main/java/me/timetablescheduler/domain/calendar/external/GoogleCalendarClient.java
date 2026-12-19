@@ -175,13 +175,21 @@ public class GoogleCalendarClient {
 		}
 	}
 
+	public GoogleCalendarWeek readPrimaryWeek(String accessToken, LocalDate monday) {
+		return GoogleCalendarWeek.read(createCalendar(accessToken), monday);
+	}
+
 	private Calendar createCalendar(String accessToken) {
 		GoogleCredential credential = new GoogleCredential().setAccessToken(accessToken);
 
 		return new Calendar.Builder(
 			httpTransport,
 			GsonFactory.getDefaultInstance(),
-			credential
+			request -> {
+				credential.initialize(request);
+				request.setLoggingEnabled(false);
+				request.setCurlLoggingEnabled(false);
+			}
 		)
 			.setApplicationName(properties.applicationName())
 			.build();

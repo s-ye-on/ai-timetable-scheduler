@@ -21,7 +21,7 @@ public class UserReader {
 	}
 
 	@Transactional(propagation = Propagation.MANDATORY)
-	public User readForUpdate(Long userId) {
+	public User  readForUpdate(Long userId) {
 		try {
 			return userRepository.findByIdForUpdate(userId)
 				.orElseThrow(() -> new UserException(ExceptionCode.NOT_FOUND_USER));

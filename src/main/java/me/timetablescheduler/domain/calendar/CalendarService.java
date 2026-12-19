@@ -3,10 +3,15 @@ package me.timetablescheduler.domain.calendar;
 import com.google.api.client.auth.oauth2.TokenResponse;
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
 import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import me.timetablescheduler.domain.calendar.dto.CalendarWeekResponse;
+import me.timetablescheduler.domain.calendar.external.GoogleCalendarWeek;
 import me.timetablescheduler.domain.calendar.dto.GoogleAuthUrlResponse;
 import me.timetablescheduler.domain.calendar.external.GoogleCalendarClient;
 import me.timetablescheduler.domain.calendar.external.GoogleOAuthClient;
@@ -38,6 +43,30 @@ public class CalendarService {
 
 	public boolean isConnected(Long userId) {
 		return calendarTokenRepository.existsByUserId(userId);
+	}
+
+	@Transactional(noRollbackFor = CalendarException.class)
+	public CalendarWeekResponse readWeek(Long userId, LocalDate weekStart) {
+		if (weekStart.getDayOfWeek() != DayOfWeek.MONDAY || weekStart.getYear() < 1 || weekStart.getYear() > 9998) {
+			throw new CalendarException(ExceptionCode.INVALID_CALENDAR_WEEK);
+		}
+		CalendarToken token;
+		try {
+			token = getValidToken(userId);
+		} catch (GoogleOAuthClient.InvalidGrantException e) {
+			throw new CalendarException(ExceptionCode.GOOGLE_CALENDAR_REAUTH_REQUIRED);
+		}
+		var week = googleCalendarClient.readPrimaryWeek(token.getAccessToken(), weekStart);
+		var links = new HashMap<String, Long>();
+		if (!week.events().isEmpty()) {
+			var ids = week.events().stream().map(GoogleCalendarWeek.Occurrence::id).toList();
+			// 계정과 이벤트가 모두 일치해야 한다. 중복된 연결 기록은 임의로 하나를 고르지 않는다.
+			for (var link : recommendationRepository.findCalendarLinks(userId, week.calendarId(), ids)) {
+				String id = link.getEventId();
+				links.put(id, links.containsKey(id) ? null : link.getTaskId());
+			}
+		}
+		return CalendarWeekResponse.from(weekStart, week.events(), links);
 	}
 
 	@Transactional

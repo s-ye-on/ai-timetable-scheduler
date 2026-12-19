@@ -81,15 +81,32 @@ public class GoogleOAuthClient {
 
 	public TokenResponse refreshAccessToken(String refreshToken) {
 		try {
-			return new GoogleRefreshTokenRequest(
-				new NetHttpTransport(),
+			var request = new GoogleRefreshTokenRequest(
+				transport,
 				GsonFactory.getDefaultInstance(),
 				refreshToken,
 				properties.clientId(),
 				properties.clientSecret()
-			).execute();
+			);
+			request.setRequestInitializer(http -> {
+				http.setLoggingEnabled(false);
+				http.setCurlLoggingEnabled(false);
+			});
+			return request.execute();
+		} catch (TokenResponseException e) {
+			if (e.getDetails() != null && "invalid_grant".equals(e.getDetails().getError())) {
+				throw new InvalidGrantException();
+			}
+			throw new CalendarException(ExceptionCode.GOOGLE_OAUTH_TOKEN_REFRESH_FAILED);
 		} catch (IOException e) {
 			throw new CalendarException(ExceptionCode.GOOGLE_OAUTH_TOKEN_REFRESH_FAILED);
+		}
+	}
+
+	// 기존 추천·등록은 종전 오류 코드를 유지하고, 홈만 권한 재연결을 안내한다.
+	public static final class InvalidGrantException extends CalendarException {
+		public InvalidGrantException() {
+			super(ExceptionCode.GOOGLE_OAUTH_TOKEN_REFRESH_FAILED);
 		}
 	}
 

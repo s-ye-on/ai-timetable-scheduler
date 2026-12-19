@@ -44,17 +44,26 @@
 .schedule-heading{justify-content:space-between;gap:6px;flex-wrap:wrap;margin:16px 0 8px;font-size:14px}
 .schedule-heading span{font-size:12px;color:var(--muted)}
 .home-schedule>p{font-size:13px;color:var(--muted);margin:8px 0}
-.home-schedule>p button{color:var(--primary-hover);text-decoration:underline;margin-left:6px}
+.home-schedule>p button,.home-schedule>p a{color:var(--primary-hover);text-decoration:underline;margin-left:6px}
 .schedule-list{max-height:350px;overflow:auto;padding:3px}
 .schedule-list li+li{border-top:1px solid var(--line)}
 .home-schedule .schedule-row{display:grid;grid-template-columns:auto 4px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 6px;min-height:66px;width:100%;border-radius:10px;text-align:left;color:var(--text);font-size:15px;letter-spacing:-.025em;outline-offset:0}
-.schedule-times{display:grid;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.schedule-times{display:grid;min-width:3em;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
 .schedule-times small{font-size:12px;font-weight:450;color:var(--muted)}
 .schedule-row strong{overflow-wrap:anywhere}
+.schedule-row strong~small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .schedule-row i{height:40px;border-radius:4px;box-shadow:inset 0 0 0 3px color-mix(in srgb,currentColor 40%,transparent)}
 .schedule-kind{font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px}
 .home-schedule .color-confirmed{color:var(--primary-hover);background:#e9efff}
 .schedule-row i.color-confirmed{background:var(--primary);box-shadow:none}
+.home-schedule .color-google{background:#def5f1;color:#166459}
+.home-schedule .schedule-block.color-google{background:#d1f2ec;color:#125b53}
+.schedule-row i.color-google{background:#39a794;box-shadow:none}
+.schedule-all-day-label{font-size:10px;align-self:center;color:var(--muted)}
+.schedule-all-day{min-width:0;padding:3px 1px;border-left:1px solid var(--line)}
+.home-schedule .schedule-all-day button{width:100%;min-height:32px;padding:3px;border-radius:6px;font-size:12px}
+.schedule-all-day button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schedule-all-day button small{font-size:11px;white-space:nowrap}
 .schedule-empty{margin:auto;display:grid;gap:12px;justify-items:center;color:var(--muted);font-size:14px;padding:32px 0}
 .schedule-empty .od-icon{--od-icon-size:30px;color:var(--primary)}
 .schedule-note{gap:6px;justify-content:center;font-size:12px;color:var(--muted);margin-top:auto;padding-top:16px}
@@ -69,9 +78,9 @@
 .schedule-block.color-confirmed{background:var(--primary-hover);color:white}
 .schedule-block:focus-visible{z-index:1;outline-offset:0}
 @media(hover:hover){
-  .home-schedule .schedule-row:hover,.schedule-nav button:hover,.schedule-dates button:hover{background:var(--bg)}
+  .home-schedule :is(a,button).schedule-row:hover,.schedule-nav button:hover,.schedule-dates button:hover{background:var(--bg)}
   .home-schedule .schedule-view:hover{background:var(--blue)}
-  .schedule-block:hover{box-shadow:inset 0 0 0 1px currentColor}
+  :is(a,button).schedule-block:hover,.schedule-all-day button:hover{box-shadow:inset 0 0 0 1px currentColor}
 }
 @container (max-width:350px){
   .schedule-toolbar{gap:6px}

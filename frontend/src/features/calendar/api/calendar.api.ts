@@ -1,4 +1,5 @@
 import type { SettingsClient } from '@/features/preferences/preference.types';
+import { readCalendarWeek } from '@/features/calendar/calendar-week';
 
 export class CalendarApi {
   constructor(private readonly client: SettingsClient) {}
@@ -6,6 +7,10 @@ export class CalendarApi {
     const body = await this.client.authenticatedRequest('/api/calendar/status') as { connected?: unknown } | null;
     if (!body || typeof body.connected !== 'boolean') throw new Error('Invalid Calendar status');
     return body.connected;
+  }
+  async events(weekStart: string) {
+    const body = await this.client.authenticatedRequest('/api/calendar/events?weekStart=' + encodeURIComponent(weekStart));
+    return readCalendarWeek(body, weekStart);
   }
   async authorizationUrl(): Promise<string> {
     const body = await this.client.authenticatedRequest('/api/calendar/oauth/url') as { authUrl?: unknown } | null;

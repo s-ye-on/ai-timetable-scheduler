@@ -190,15 +190,24 @@ it('홈을_열어둔_채_서울_자정을_지나면_오늘이_다음_주로_바�
 it('홈의_시간_변경을_확정하면_일정이_자동_갱신되고_취소하면_패널에서도_사라진다', async () => {
   const rec = fixtureRecommendation(1, 'SYNCED');
   const fixture = createTaskFixture([task], { 1: [rec] });
+  fixture.setConnected(true);
+  const eventsPath = '/api/calendar/events?weekStart=2026-10-26';
+  let current: typeof task | null = task;
   const original = fixture.transport.getMockImplementation()!;
   fixture.transport.mockImplementation(async (path, options) => {
+    if (path === eventsPath) return fixtureJson({ weekStart: '2026-10-26', items: current ? [{
+      key: 'g0', title: current.title, kind: 'TIMED', linkedTaskId: current.id, busy: true,
+      startAt: current.scheduledStartAt + '+09:00', endAt: current.scheduledEndAt + '+09:00',
+    }] : [] });
     if (path === '/tasks/1/reschedule' && options?.method === 'POST') {
       const moved = { ...task, scheduledStartAt: '2026-10-26T19:30', scheduledEndAt: '2026-10-26T20:30' };
+      current = moved;
       fixture.setTasks([moved]);
       fixture.histories[1] = [{ ...rec, rescheduledStartAt: moved.scheduledStartAt, rescheduledEndAt: moved.scheduledEndAt }];
       return fixtureJson({ outcome: 'CHANGED' });
     }
     if (path === '/tasks/1/cancel' && options?.method === 'POST') {
+      current = null;
       fixture.setTasks([fixtureTask(1, 'CANCELED')]);
       return new Response(null, { status: 204 });
     }
@@ -215,11 +224,14 @@ it('홈의_시간_변경을_확정하면_일정이_자동_갱신되고_취소하
   expect(await panel.findByText('19:30')).toBeVisible();
   expect(panel.getByText('20:30')).toBeVisible();
   expect(panel.queryByText('19:00')).toBeNull();
+  expect(await panel.findByText('2개 일정')).toBeVisible();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === eventsPath)).toHaveLength(2);
   await userEvent.click(await screen.findByRole('button', { name: '일정 취소' }));
   await userEvent.click(screen.getByRole('button', { name: '취소 확정' }));
   expect(await screen.findByText('일정을 취소했어요.')).toBeVisible();
   expect(await panel.findByText('1개 일정')).toBeVisible();
   expect(panel.queryByText(task.title)).toBeNull();
+  expect(fixture.transport.mock.calls.filter(([path]) => path === eventsPath)).toHaveLength(3);
 });
 
 it('취소_응답을_기다리는_중_종료_시각이_지나도_두_목록을_갱신한다', async () => {

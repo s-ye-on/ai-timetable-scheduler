@@ -68,6 +68,21 @@ data/
 data/*.mv.db
 data/*.trace.dbdata/
 
+# oh-my-agent runtime (local artifacts — do not commit)
+.antigravitycli/
+.agents/results/
+.agents/state/
+.agents/backup/
+.migration-backup/
+
+.agents/oma-config.local.cue
+.agents/oma-config.local.yaml
+docs/plans/
+.qwen/tmp/
+
+# oma docs generated artifacts
+docs/generated/
+
 # Deployment secrets and certificate files
 **/.env
 **/.env.*
